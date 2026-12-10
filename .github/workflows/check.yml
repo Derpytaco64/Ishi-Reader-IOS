@@ -24,7 +24,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '26'   # pinned: latest-stable would let a major Xcode bump land unannounced
 
       - name: Install XcodeGen and xcbeautify
         run: brew install xcodegen xcbeautify

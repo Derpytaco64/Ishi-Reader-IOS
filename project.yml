@@ -42,6 +42,12 @@ targets:
         PRODUCT_NAME: IshiReader
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Empty on purpose. The moment an asset catalog exists, Xcode insists on an
+        # "AppIcon" set and fails the build without one. The real icon is Phase 9; the
+        # Android logo can't stand in for it (332x332 with an alpha channel, and iOS
+        # icons must be opaque and 1024x1024). Until then the app installs with the
+        # default blank icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
     info:
       path: Sources/IshiReader/Info.plist
       properties:
