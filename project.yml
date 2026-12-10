@@ -58,6 +58,7 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortraitUpsideDown
         # The Android manifest sets usesCleartextTraffic="true" because users point the app at a
         # self-hosted Ishi-Read instance, very often a bare LAN IP with no TLS. This is the iOS
         # equivalent and the app is unusable without it.
