@@ -1,0 +1,127 @@
+# Renders every screen to PNG and uploads them. Downloading this artifact is the only way to see
+# the UI when there is no Mac, no Simulator and no preview canvas -- treat it as mandatory
+# infrastructure, not a nice-to-have. See PORT_PLAN.md ("Replacing the Mac").
+#
+# Kept off the push trigger on purpose: it is slower than `check` and screenshots are something you
+# look at deliberately, not on every commit. Run it from the Actions tab, or let it run on PRs.
+name: snapshot
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Render screens
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen and xcbeautify
+        run: brew install xcodegen xcbeautify
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm-cache
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      # Stale PNGs from a restored cache or a partial run would be indistinguishable from current
+      # output, which is worse than having none.
+      - name: Clear previous screenshots
+        run: rm -rf Tests/IshiReaderSnapshotTests/__Screenshots__
+
+      - name: Resolve a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[]
+                      | select(.key | contains("iOS"))
+                      | .value[]
+                      | select(.isAvailable == true)
+                      | select(.name | startswith("iPhone"))]
+                     | last | .udid')
+          if [ -z "$UDID" ] || [ "$UDID" = "null" ]; then
+            echo "::error::No iPhone simulator available on this runner image"
+            exit 1
+          fi
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Render
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project IshiReader.xcodeproj \
+            -scheme IshiReaderSnapshots \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath .spm-cache \
+            -resultBundlePath build/snapshot.xcresult \
+            | xcbeautify
+
+      # A contact sheet so the artifact is browsable: unzip, open index.html, see every screen at
+      # every size in both appearances at once rather than clicking through dozens of PNGs.
+      - name: Build contact sheet
+        if: always()
+        run: |
+          set -euo pipefail
+          DIR=Tests/IshiReaderSnapshotTests/__Screenshots__
+          if [ ! -d "$DIR" ]; then
+            echo "::warning::No screenshots were produced"
+            exit 0
+          fi
+          COUNT=$(find "$DIR" -name '*.png' | wc -l | tr -d ' ')
+          echo "Rendered $COUNT screenshot(s)"
+          {
+            echo '<!doctype html><meta charset="utf-8"><title>Ishi Reader screens</title>'
+            echo '<style>'
+            echo 'body{margin:0;padding:24px;background:#1b1b1f;color:#eee;'
+            echo 'font:14px -apple-system,Segoe UI,system-ui,sans-serif}'
+            echo 'h1{font-size:18px;font-weight:600;margin:0 0 4px}'
+            echo 'p.meta{color:#888;margin:0 0 28px}'
+            echo 'figure{margin:0;display:inline-block;vertical-align:top;margin:0 20px 28px 0}'
+            echo 'figcaption{color:#aaa;font-size:11px;font-family:ui-monospace,monospace;'
+            echo 'margin-top:8px;text-align:center}'
+            echo 'img{max-height:620px;border:1px solid #333;border-radius:10px;display:block}'
+            echo '</style>'
+            echo "<h1>Ishi Reader — rendered screens</h1>"
+            echo "<p class=meta>${COUNT} image(s) · commit ${GITHUB_SHA:0:7} · $(date -u '+%Y-%m-%d %H:%M UTC')</p>"
+            find "$DIR" -name '*.png' | sort | while read -r f; do
+              b=$(basename "$f")
+              echo "<figure><img src=\"$b\" loading=\"lazy\"><figcaption>${b%.png}</figcaption></figure>"
+            done
+          } > "$DIR/index.html"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: Tests/IshiReaderSnapshotTests/__Screenshots__
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-xcresult
+          path: build/snapshot.xcresult
+          retention-days: 14

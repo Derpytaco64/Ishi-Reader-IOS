@@ -1,0 +1,100 @@
+# The inner loop. With no Mac, this job IS the compiler -- its latency sets the pace of the whole
+# port, so keep it lean and keep the cache warm. See PORT_PLAN.md ("Replacing the Mac").
+name: check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build for device + unit tests
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen and xcbeautify
+        run: brew install xcodegen xcbeautify
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # Pinned to an explicit directory rather than the default inside DerivedData, so the cache
+      # key is stable. Matters from Phase 1 onwards, when Readium and GRDB arrive.
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm-cache
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project IshiReader.xcodeproj \
+            -scheme IshiReader \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath .spm-cache \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | xcbeautify
+
+      # Hardcoding a simulator name breaks whenever the runner image bumps Xcode, so resolve
+      # whatever iPhone this image actually has.
+      - name: Resolve a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[]
+                      | select(.key | contains("iOS"))
+                      | .value[]
+                      | select(.isAvailable == true)
+                      | select(.name | startswith("iPhone"))]
+                     | last | .udid')
+          if [ -z "$UDID" ] || [ "$UDID" = "null" ]; then
+            echo "::error::No iPhone simulator available on this runner image"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Using simulator $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project IshiReader.xcodeproj \
+            -scheme IshiReader \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath .spm-cache \
+            -resultBundlePath build/check.xcresult \
+            | xcbeautify
+
+      # The .xcresult carries the full failure detail that the piped log summarises away. With no
+      # local toolchain this is the closest thing available to a debugger session.
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-xcresult
+          path: build/check.xcresult
+          retention-days: 14

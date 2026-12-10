@@ -1,0 +1,217 @@
+# Ishi Reader for iOS — port plan (CI-only, no Mac)
+
+## Context
+
+`Ishi-Reader Android` is a ~24,560-line Kotlin/Compose client for a self-hosted
+[Ishi-Read](https://github.com/Derpytaco64/Ishi-Read) server. There is no iOS client, and the
+mobile web experience on the Ishi-Read site is poor — the same reason the Android app exists.
+
+The goal is a native iOS client at **full feature parity** with the Android app, distributed as an
+**unsigned IPA** that users install through SideStore (which re-signs on-device with a free Apple
+ID, so no paid Apple Developer account is needed).
+
+The hard constraint: **no Mac, at any point.** All compilation happens on GitHub Actions
+`macos-15` runners. This is viable — macOS runners ship Xcode, and macOS minutes are free on
+public repos — but it removes Xcode, the Simulator, SwiftUI previews, and the debugger from the
+loop. Most of the tooling decisions below exist specifically to compensate for that, and they are
+the difference between this being workable and being miserable. Target repo:
+a new public `Ishi-Reader-IOS` (GPLv3, inherited via Readium).
+
+## Non-negotiable sequencing
+
+**Phase 0 ships an installable hello-world IPA before any port code is written.** With no local
+toolchain, the pipeline is the riskiest part of the project and the cheapest to validate. Do not
+write app code until a build artifact from CI has actually launched on the target iPhone via
+SideStore.
+
+**Compile every phase; defer on-device installs.** These are separate decisions and only the second
+is optional. CI compiles for free on every push with no Mac involved, so there is never a reason to
+accumulate uncompiled Swift -- 24.5k lines compiled for the first time at the end does not yield a
+nearly-working app, it yields an error cascade in which one wrong model type produces hundreds of
+misleading errors across files written weeks earlier, plus `unable to type-check this expression in
+reasonable time` in any slightly-wrong view. Compiling every ~200 lines keeps every error inside
+code that is still fresh. Installing on-device, by contrast, costs an App ID against the
+10-per-rolling-week free-account quota, so batch installs at milestones (end of Phases 0, 2, 3, 5,
+6, 9) rather than at every phase.
+
+
+---
+
+## Architecture decisions
+
+| Android | iOS | Why |
+|---|---|---|
+| Jetpack Compose | SwiftUI | Only sane choice; `@Observable` ViewModels map onto the existing `*ViewModel.kt` split |
+| Readium Kotlin toolkit 3.1.1 | [Readium swift-toolkit](https://github.com/readium/swift-toolkit) **3.11.x** via SPM | Direct analog. Pin stable 3.11.x — **not** the 4.0.0-alpha. Covers EPUB reflowable + fixed-layout, CBZ/comics, PDF, audiobook |
+| Room + KSP | **GRDB.swift** | Not SwiftData. Explicit SQL + migrations port 1:1 from the DAOs, run headlessly in tests, and fail loudly — all of which matter enormously with no debugger |
+| Retrofit + OkHttp | URLSession + `Codable` | `ApiService.kt` transcribes mechanically into an `Endpoint` enum |
+| `PersistentCookieJar` | `HTTPCookieStorage` + Keychain-archived cookies | Server uses cookie sessions |
+| WorkManager | `BGProcessingTaskRequest` + foreground/network-restore drain | See caveat below |
+| Media3 / ExoPlayer | `AVPlayer` + `AVAudioSession(.playback)` + `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` | `UIBackgroundModes: [audio]` is an Info.plist key, **not** a restricted entitlement — works unsigned |
+| Coil | `AsyncImage` + a small disk cache | |
+| DataStore | `UserDefaults` (prefs) + Keychain (session) | |
+| **Hand-maintained `.xcodeproj`** | **XcodeGen `project.yml`, generated in CI** | The single most important decision — see below |
+
+**Deployment target: iOS 17.0.** Readium's floor is 15.0, but 17 unlocks `@Observable`, mature
+`NavigationStack`, and scroll APIs, and removes a large amount of back-compat branching that would
+be expensive to debug blind. iOS 17 covers iPhone XS (2018) and later. Drop to 16.0 only if a
+specific target device requires it.
+
+### Why XcodeGen is load-bearing
+
+An iOS `.app` bundle requires an `.xcodeproj`; SPM alone cannot produce one. Hand-editing a
+`project.pbxproj` on Windows without Xcode to validate it is the fastest way to kill this project.
+Instead: `project.yml` is the committed source of truth, the `.xcodeproj` is gitignored, and CI
+runs `brew install xcodegen && xcodegen generate` before `xcodebuild`. Because XcodeGen globs
+source directories, **adding a Swift file never requires touching project metadata.**
+
+### WorkManager → iOS caveat (real behavioural divergence)
+
+`BGTaskScheduler` is opportunistic and unreliable, and markedly worse for a sideloaded app that
+periodically expires. The local-first outbox (`AnnotationOutboxDao`, `Pending*Entity`,
+`SyncScheduler`) must therefore treat **foreground-entry and network-restore as the primary drain
+triggers**, with `BGProcessingTaskRequest` as an opportunistic bonus — not the reverse. Port the
+reconcilers (`PositionReconciler`, `ReadingTimerReconciler`, `ListeningTimerReconciler`) as pure,
+unit-tested functions so this scheduling difference cannot corrupt data.
+
+### Platform divergences to accept
+
+- **Dictionary lookup** — Android's `ACTION_PROCESS_TEXT` app-picker has no iOS equivalent. Use
+  the system Look Up sheet (`UIReferenceLibraryViewController`) plus a share-sheet fallback.
+  `ReaderSettingsSheet`'s per-device dictionary-app picker disappears on iOS.
+- **Volume-button page turning** — no public API. Achievable by KVO on
+  `AVAudioSession.outputVolume`; App Store would reject it, SideStore does not care. Ship it
+  behind a setting, as on Android.
+- **Cleartext HTTP** — the Android manifest sets `usesCleartextTraffic="true"` because users point
+  the app at bare LAN IPs. The iOS equivalent is `NSAppTransportSecurity` →
+  `NSAllowsArbitraryLoads: true` in Info.plist. **Easy to forget and the app is unusable without
+  it.**
+- **Save image** — `MediaStore` → `UIImageWriteToSavedPhotosAlbum` with
+  `NSPhotoLibraryAddUsageDescription`. `FileProvider` clipboard sharing → `UIActivityViewController`.
+- **Never use** App Groups, Push Notifications, or iCloud — those need real entitlements and will
+  break free-Apple-ID signing.
+
+---
+
+## Replacing the Mac: three CI workflows
+
+These are the compensating controls for having no local toolchain. Build them in Phase 0.
+
+**1. `.github/workflows/check.yml` — the inner loop (every push)**
+- `xcodegen generate` → `xcodebuild build -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`
+- `xcodebuild test` on an iOS 17 simulator for the unit-test target
+- Cache SPM checkouts and DerivedData aggressively; pipe through `xcbeautify` so failures are
+  readable at a glance
+- Target: under 5 minutes warm. This is your compiler — its latency sets the pace of the project.
+
+**2. `.github/workflows/snapshot.yml` — your replacement for previews and the Simulator**
+- Boots a simulator, runs a snapshot-test target
+  ([swift-snapshot-testing](https://github.com/pointfreeco/swift-snapshot-testing)) over every
+  screen in light and dark, and uploads the PNGs as workflow artifacts
+- **This is the only way you will see your own UI.** Treat it as mandatory infrastructure, not a
+  nice-to-have. Add a snapshot for each screen as it lands.
+
+**3. `.github/workflows/release.yml` — unsigned IPA on tag push**
+```
+xcodebuild archive -scheme IshiReader -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/IshiReader.xcarchive \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+mkdir -p Payload && cp -R build/IshiReader.xcarchive/Products/Applications/IshiReader.app Payload/
+zip -r IshiReader-unsigned.ipa Payload
+```
+Attach to a GitHub Release. SideStore installs directly from the release asset URL.
+[`misaka310/ios-sidestore-deploy`](https://github.com/misaka310/ios-sidestore-deploy) is a working
+reference for this exact shape.
+
+### If a university library Mac is available
+
+Opportunistic Mac access is a genuine bonus and would meaningfully de-risk Phases 3 and 7 (Readium
+navigator integration and comic gesture handling), where blind development hurts most. It does not
+change the structure above: CI stays the compiler, phases stay small. Establish four things before
+planning around it, because managed campus machines usually fail at least one:
+
+1. `xcodebuild -version` -- is Xcode actually installed? At 15+ GB, labs often skip it.
+2. Admin rights, or at least permission to run a downloaded binary. Admin is **not** required:
+   XcodeGen ships a prebuilt release zip and the Simulator runs as a normal user.
+3. **Does the home directory survive logout,** or is the machine frozen/wiped per session? This is
+   the usual dealbreaker.
+4. Session length, and whether USB is permitted (only matters for Xcode-based install/debugging;
+   SideStore installs need no Mac at all).
+
+If it has Xcode and persists files, schedule Phase 3 and Phase 7 work around sessions on it. If it
+is a wiped kiosk with short sessions, treat it as an occasional luxury and keep the CI-only loop as
+the real plan.
+
+**Supporting discipline, since you cannot debug:**
+- **Capture real API fixtures now.** `curl` all ~70 endpoints against your live Ishi-Read server
+  from Windows, commit the JSON under `Tests/Fixtures/`, and assert every `Codable` model decodes
+  them. This verifies the entire API layer with zero device time and catches the single most
+  likely class of silent failure.
+- Port pure logic (`PageCountSweeper`, `LocatorProgression`, `ReadingSpeed`, stats aggregation,
+  all reconcilers) as testable free functions with tests written alongside.
+- `.gitattributes` with `* text=auto eol=lf` — Windows CRLF leaking into shell scripts or
+  `project.yml` will break CI confusingly.
+- Commit small and push often. A 400-line commit that fails to compile is far harder to unpick
+  from a log than four 100-line commits.
+
+---
+
+## Phased delivery
+
+Every phase after 0 ends in an installable IPA, so parity is approached through a working app
+rather than a long dark period.
+
+| # | Phase | Covers |
+|---|---|---|
+| **0** | **Pipeline proof** | New public repo, `project.yml`, three workflows, hello-world IPA **installed on-device via SideStore**. Stop here until it works. |
+| 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, Keychain session, cookie persistence, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. |
+| 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, book detail, series view, shelves with emoji icons, settings drawer. |
+| 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. |
+| 4 | Annotations | Highlights with colour picker, bookmarks, notes with Markdown rendering, annotations panel with jump + flash animation, selection menu. |
+| 5 | Offline + sync | Book downloads, per-book status rings, delete-local, full offline entry, outbox + reconcilers, foreground/BGTask drain, migration tooling. |
+| 6 | Audiobooks | AVPlayer engine, lock-screen/Control Center transport, chapter-aware scrub bar with ticks, chapter list, listening-session tracking, square cover handling. |
+| 7 | Comics / CBZ | Readium fixed-layout/image navigator, `ComicInfo.xml` reading-progression + RTL, pinch-zoom and double-tap. **Risk:** Android needed a patched navigator fork for this; iOS will have its own distinct bugs. |
+| 8 | Stats, admin, tracking | User stats screen + weekly chart, reading/listening timers + sheets, colour-wheel accent picker, admin panel, AniList connect (PIN flow via `ASWebAuthenticationSession`) + progress tracking, image viewer overlay, update check. |
+| 9 | Release polish | App icon, launch screen, release notes, version/update-check parity with `UpdateCheckRepository`. |
+
+**Expected duration: multiple months.** Full parity is ~24.5k lines of which roughly three
+quarters (`ui/` 11,636 + `reader/` 4,518 + `audiobook/` 1,604) is a genuine rewrite rather than a
+transcription. The CI-only loop makes each line slower to land than it would be on a Mac. If that
+timeline becomes a problem, the lever to pull is scope (ship Phases 0–4 as v1), not speed.
+
+---
+
+## Verification
+
+**Phase 0 gate (do this first):**
+1. Tag the repo; confirm `release.yml` produces `IshiReader-unsigned.ipa` as a release asset.
+2. Install it on the iPhone through SideStore and confirm it launches.
+3. Confirm `check.yml` runs under ~5 min warm and `snapshot.yml` uploads readable PNGs.
+
+**Per phase:**
+- `check.yml` green: compiles for device + unit tests pass.
+- Fixture tests cover every endpoint the phase touches.
+- Review `snapshot.yml` artifacts for each new screen, light and dark, before calling it done.
+- At milestone phases (0, 2, 3, 5, 6, 9) install the IPA and exercise it against the live
+  Ishi-Read server. Not every phase -- each install consumes one of 10 App IDs per rolling week.
+- Cross-check behaviour against the Android app side by side — it is the spec.
+
+**Watch specifically for:**
+- Session cookies surviving app restart and a 7-day SideStore re-sign.
+- Position sync agreeing with the Android app and the website for the same book and user.
+- Audiobook playback continuing with the screen locked and showing correct lock-screen metadata.
+- Outbox draining correctly after an offline session (airplane mode → read → reconnect).
+
+## Risks
+
+1. **No Mac is the dominant risk.** Phases 3 and 7 (navigator integration, gesture handling) are
+   where blind development hurts most. Escape hatches, in order of preference: a university library
+   Mac if it clears the four checks above; otherwise a few days of rented cloud Mac
+   (Scaleway M1, ~€2.60/day) for those two phases specifically is the highest-value escape hatch —
+   worth keeping in mind rather than ruling out. The mitigation that costs nothing is simply never
+   letting uncompiled code accumulate.
+2. **Readium Swift API drift** — pin 3.11.x exactly and read the migration guide before any bump.
+3. **Free-Apple-ID friction** — 7-day expiry, 3 installed apps, 10 App IDs per rolling week. Keep
+   the bundle ID stable so SideStore refreshes rather than re-registers.
+4. **Comics navigator** (Phase 7) is the most likely phase to need upstream patches, as it did on
+   Android.

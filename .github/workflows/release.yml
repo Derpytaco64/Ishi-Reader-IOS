@@ -1,0 +1,129 @@
+# Produces the unsigned IPA that SideStore installs. Nothing here signs anything: signing happens
+# on-device, with the user's own free Apple ID, when SideStore installs the IPA. That is why no
+# Apple Developer account and no certificates are needed anywhere in this repo.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to stamp (no leading v), e.g. 0.1.0'
+        required: false
+        default: '0.0.0-dev'
+
+jobs:
+  ipa:
+    name: Unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen and xcbeautify
+        run: brew install xcodegen xcbeautify
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ github.event.inputs.version }}"
+          fi
+          echo "Building version $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: .spm-cache
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      # `xcodebuild build` into a known derived-data path rather than `archive`: archiving wants to
+      # sign and validate, which fights the whole point of an unsigned artifact. The .app that
+      # lands in Release-iphoneos is exactly what goes into the IPA.
+      - name: Build Release for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project IshiReader.xcodeproj \
+            -scheme IshiReader \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            -clonedSourcePackagesDirPath .spm-cache \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | xcbeautify
+
+      # An IPA is just a zip with the .app inside a top-level Payload/ directory. Nothing more.
+      - name: Package IPA
+        id: package
+        run: |
+          set -euo pipefail
+          APP="build/dd/Build/Products/Release-iphoneos/IshiReader.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Build produced no .app at $APP"
+            find build/dd/Build/Products -maxdepth 2 -name '*.app' || true
+            exit 1
+          fi
+          # A device build with no Mach-O binary means the build silently produced a stub.
+          if [ ! -f "$APP/IshiReader" ]; then
+            echo "::error::$APP contains no executable"
+            exit 1
+          fi
+          file "$APP/IshiReader"
+
+          NAME="IshiReader-${{ steps.version.outputs.version }}-unsigned.ipa"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry "$NAME" Payload)
+          echo "ipa=build/$NAME" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          ls -lh "build/$NAME"
+
+      # Uploaded unconditionally so a workflow_dispatch run hands you an installable IPA without
+      # having to cut a tag first.
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.ipa }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.ipa }}
+          generate_release_notes: true
+          body: |
+            Unsigned IPA for sideloading. Install with [SideStore](https://sidestore.io) — it
+            re-signs the app on-device with your own free Apple ID, so no Apple Developer account
+            is required.
+
+            Requires a reachable [Ishi-Read](https://github.com/Derpytaco64/Ishi-Read) server.
+
+            **Free Apple ID limits apply:** the app expires after 7 days unless SideStore
+            refreshes it, you can have 3 sideloaded apps installed at once, and 10 App IDs per
+            rolling 7-day window.

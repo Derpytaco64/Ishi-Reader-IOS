@@ -1,0 +1,10 @@
+# Windows authoring, macOS CI: force LF everywhere so shell scripts and YAML
+# never reach a runner with CRLF line endings (which fails in confusing ways).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ipa binary
+*.otf binary
+*.ttf binary
+*.epub binary
