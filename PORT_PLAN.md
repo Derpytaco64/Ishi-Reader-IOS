@@ -68,6 +68,60 @@ splitting the job) is deferred until it actually hurts.
 
 ---
 
+## What the server source settles (read from Ishi-Read, not inferred)
+
+The Ishi-Read server source is available locally and is the authority for anything the Android
+client only implies. Reading it corrected several assumptions made earlier in this plan.
+
+**Annotation item shapes are client-defined, not server-validated.** `listStore.ts` requires only
+`{ id: string }`; `upsertItem` stores whatever JSON the client sends. So the real contract lives in
+the website's `src/lib/userData/annotationTypes.ts`, and the Android models match it exactly. iOS
+must match too, or annotations will not interoperate between clients:
+
+| Type | Fields |
+|---|---|
+| `StoredHighlight` | `id`, `locator`, `color`, `createdAt`, `chapterTitle?` |
+| `StoredBookmark` | `id`, `locator`, `createdAt`, `chapterTitle?` |
+| `StoredNote` | `id`, `locator`, `text`, `createdAt`, `updatedAt?`, `chapterTitle?` |
+
+`color` is a swatch id (`"yellow"`/`"green"`/...), not a hex value. `chapterTitle` is resolved once
+at creation from the TOC and is optional only because older annotations predate the field.
+
+**Timestamps are fractional epoch milliseconds** -- `addedAt: 1792043090364.5405`, straight from
+JavaScript. Decode every timestamp as `Double`. An `Int`, or a `Date` with a default strategy,
+will throw.
+
+**`locator` and `libraryPrefs` are opaque pass-through JSON.** Kotlin holds them as `JsonElement`
+and never parses them. Swift needs the same: a `JSONValue` enum that round-trips losslessly.
+Modelling a locator as a strict struct would silently drop fields the website wrote, corrupting
+reading positions for anyone using both clients.
+
+**Visibility tags filter `/api/books` per user.** `visibilityTags.ts` scopes the library: a user
+holding no tags sees everything, a user holding tags sees only matching series/books, and admins
+always see everything. It is transparent to a reading client, but the Android admin panel has no
+tag management, so porting that panel verbatim reproduces the gap.
+
+**Nine server routes the Android client never calls**, worth knowing before declaring parity:
+
+- `api/admin/visibility-tags`, `.../{id}`, `api/admin/visibility-assignments` -- tag administration
+- `api/userdata/settings` -- per-user settings blob, separate from `library-prefs`
+- `api/dictionary` -- **server-side offline dictionary lookup (POST `{text}`)**
+- `api/proxy`, `api/setup`, `api/verify-manifest`, `api/users/{id}/avatar`
+
+Two of those change decisions recorded above:
+
+1. **The dictionary divergence was overstated.** This plan said iOS would fall back to the system
+   Look Up sheet because Android's `ACTION_PROCESS_TEXT` has no iOS equivalent. But the server
+   offers `POST /api/dictionary`, which is what the *website* uses. iOS should call that for real
+   website parity, with the system Look Up sheet as a secondary action rather than the substitute.
+2. **Reader settings sync is a deliberate non-feature.** The website syncs only `theme` and
+   `fontFamily` via `/api/userdata/settings`; size, spacing and layout stay device-local on
+   purpose, since phone and desktop reading preferences legitimately differ. Android has not wired
+   even the narrow sync yet. iOS should match Android (local-only) and treat theme/fontFamily sync
+   as the same deferred follow-up, not a parity gap.
+
+---
+
 ## Architecture decisions
 
 | Android | iOS | Why |
