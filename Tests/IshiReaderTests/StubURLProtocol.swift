@@ -18,10 +18,47 @@ final class StubURLProtocol: URLProtocol {
     static var handler: Handler?
     /// Every request that reached the transport, so assertions can check what was sent.
     static var received: [URLRequest] = []
+    /// Each request's body, resolved at the point of interception -- parallel to `received`.
+    ///
+    /// Separate because `URLRequest.httpBody` is **nil by the time a custom `URLProtocol` sees
+    /// it**: `URLSession` converts the body into an `httpBodyStream` first. Reading `httpBody`
+    /// here silently yields nil for every POST, which means an `XCTAssertNil(request.httpBody)`
+    /// passes whether or not a body was sent, and an `XCTUnwrap` of it always fails. Both
+    /// happened.
+    static var receivedBodies: [Data?] = []
 
     static func reset() {
         handler = nil
         received = []
+        receivedBodies = []
+    }
+
+    /// The body of the most recent request made with `method`.
+    static func lastBody(method: String = "POST") -> Data? {
+        for index in received.indices.reversed() where received[index].httpMethod == method {
+            return receivedBodies[index]
+        }
+        return nil
+    }
+
+    /// Drains `httpBodyStream`, falling back to `httpBody` for a request built by hand rather
+    /// than sent through a session.
+    private static func body(of request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+
+        stream.open()
+        defer { stream.close() }
+
+        var data = Data()
+        let bufferSize = 4096
+        var buffer = [UInt8](repeating: 0, count: bufferSize)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: bufferSize)
+            guard read > 0 else { break }
+            data.append(buffer, count: read)
+        }
+        return data.isEmpty ? nil : data
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -29,6 +66,7 @@ final class StubURLProtocol: URLProtocol {
 
     override func startLoading() {
         Self.received.append(request)
+        Self.receivedBodies.append(Self.body(of: request))
         guard let handler = Self.handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return

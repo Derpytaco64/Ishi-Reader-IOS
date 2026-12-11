@@ -82,11 +82,21 @@ final class BookSearchTests: XCTestCase {
         XCTAssertEqual(library.matching("  darkness  ").count, 1)
     }
 
-    /// `localizedCaseInsensitiveContains` also folds diacritics for the current locale, which is
-    /// right for a library holding non-English titles -- searching "bronte" should find "Brontë".
+    /// Accents are folded, which the website and Android do *not* do -- a deliberate divergence.
+    /// A search is a local read-only view, so a broader match can only show the user a book they
+    /// were looking for; nothing is written and no client can end up disagreeing about a stored
+    /// value. `localizedCaseInsensitiveContains` would not have done this, which CI caught.
     func testDiacriticsAreFolded() {
-        let accented = [book("Jane Eyre", author: "Charlotte Brontë")]
+        let accented = [book("Jane Eyre", author: "Charlotte Bront\u{00EB}")]
         XCTAssertEqual(accented.matching("bronte").count, 1)
+        XCTAssertEqual(accented.matching("Bront\u{00EB}").count, 1, "and the accented spelling too")
+    }
+
+    /// Japanese titles are common in this library and must not be mangled by the folding above.
+    func testNonLatinScriptsStillMatch() {
+        let japanese = [book("\u{9B3C}\u{6EC5}\u{306E}\u{5203}", author: "\u{543E}\u{5CEF}\u{547C}\u{4E16}\u{6674}")]
+        XCTAssertEqual(japanese.matching("\u{9B3C}\u{6EC5}").count, 1)
+        XCTAssertEqual(japanese.matching("\u{543E}\u{5CEF}").count, 1)
     }
 
     func testSearchesTheRealCapturedLibrary() throws {

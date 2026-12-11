@@ -105,7 +105,23 @@ final class APIClientTests: XCTestCase {
         _ = try await client.send(IshiAPI.books(), as: BooksResponse.self)
         let request = try XCTUnwrap(StubURLProtocol.received.first)
         XCTAssertNil(request.value(forHTTPHeaderField: "Content-Type"))
-        XCTAssertNil(request.httpBody)
+        // Checked through the stub's own capture, not `request.httpBody`: URLSession has already
+        // turned any body into a stream by this point, so reading httpBody here would be nil
+        // whether or not one was sent -- the assertion would pass vacuously.
+        XCTAssertNil(StubURLProtocol.lastBody(method: "GET"))
+    }
+
+    /// The counterpart, so the check above cannot quietly stop meaning anything: a POST really
+    /// does arrive with its body.
+    func testPostsCarryTheirBody() async throws {
+        try await client.configure(serverURL: "https://ishi.example.test")
+        respond(status: 200, body: "{}")
+
+        try await client.send(IshiAPI.login(username: "Guest", password: "pw"))
+
+        let body = try XCTUnwrap(StubURLProtocol.lastBody())
+        let decoded = try IshiJSON.decode(LoginRequest.self, from: body)
+        XCTAssertEqual(decoded.username, "Guest")
     }
 
     /// Several routes answer `{"ok":true}` that nobody reads, and a DELETE answers with nothing

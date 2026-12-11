@@ -119,11 +119,10 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         stubPrefs("{}")
         await repository.patch(["accentColor": "#EDDA49"])
 
-        let request = try XCTUnwrap(
-            StubURLProtocol.received.last { $0.httpMethod == "POST" }
+        let sent = try IshiJSON.decode(
+            [String: JSONValue].self,
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
-        let body = try XCTUnwrap(request.httpBody)
-        let sent = try IshiJSON.decode([String: JSONValue].self, from: body)
         XCTAssertEqual(sent, ["accentColor": "#EDDA49"])
     }
 
@@ -133,10 +132,9 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         settings.shelfVisibility[.myLibrary] = false
         await repository.patchSettings(settings)
 
-        let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
             [String: JSONValue].self,
-            from: try XCTUnwrap(request.httpBody)
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
         XCTAssertEqual(sent["theme"], "dark")
         XCTAssertEqual(sent["accentColor"], "#EDDA49")
@@ -151,10 +149,9 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         stubPrefs("{\"accentColor\":\"#EDDA49\"}")
         await repository.patchSettings(AppSettings(theme: .dark, accentColor: nil))
 
-        let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
             [String: JSONValue].self,
-            from: try XCTUnwrap(request.httpBody)
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
         XCTAssertEqual(sent["accentColor"], .null)
         XCTAssertTrue(sent.keys.contains("accentColor"), "the key must be present and null")
@@ -195,10 +192,9 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         let flushed = await repository.flushPendingPatch()
         XCTAssertTrue(flushed)
 
-        let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
             [String: JSONValue].self,
-            from: try XCTUnwrap(request.httpBody)
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
         XCTAssertEqual(sent["accentColor"], "#EDDA49")
         XCTAssertEqual(sent["theme"], "dark")
@@ -262,10 +258,9 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         ]
         await repository.setCustomShelves(shelves)
 
-        let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
             [String: JSONValue].self,
-            from: try XCTUnwrap(request.httpBody)
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
         XCTAssertEqual(sent.keys.sorted(), ["customShelves"])
 
@@ -305,10 +300,9 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         XCTAssertEqual(linkedMediaID, 12)
 
         await repository.setAniListLink(seriesKey: "sample series", link: nil)
-        let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
             [String: JSONValue].self,
-            from: try XCTUnwrap(request.httpBody)
+            from: try XCTUnwrap(StubURLProtocol.lastBody())
         )
         XCTAssertEqual(sent["anilistLinks"], .object([:]), "unlinking rewrites the whole map")
     }
