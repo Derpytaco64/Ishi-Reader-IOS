@@ -2,13 +2,14 @@ import SwiftUI
 
 @main
 struct IshiReaderApp: App {
+
+    /// One graph for the process. Built here rather than per screen so there is exactly one
+    /// database handle and one configured `APIClient`.
+    private let environment = AppEnvironment.live()
+
     var body: some Scene {
         WindowGroup {
-            RootView()
-                // Dark by default, matching the Android app's app-wide dark mode. Not forced via
-                // the Info.plist's UIUserInterfaceStyle, because the login screen has to be able
-                // to honour the server's own `api/settings/login-theme-mode` value (Phase 2).
-                .preferredColorScheme(.dark)
+            RootView(environment: environment)
         }
     }
 }
