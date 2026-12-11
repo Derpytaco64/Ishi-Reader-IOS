@@ -46,7 +46,7 @@ the IPA via SideStore, which needs a physical device.
 Four things the pipeline taught us that were not obvious when this plan was written:
 
 1. **The runner has Xcode 26.3, not the Xcode 16 assumed here.** `xcode-version` is now pinned to
-   `'26' rather than `latest-stable`, so a major toolchain bump cannot land unannounced -- a
+   `'26'` rather than `latest-stable`, so a major toolchain bump cannot land unannounced -- a
    failure mode with no local Mac to diagnose it.
 2. **Creating an asset catalog silently obliges you to supply an AppIcon**, and the build fails
    without one.
