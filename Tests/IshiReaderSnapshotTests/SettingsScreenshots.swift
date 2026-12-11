@@ -13,7 +13,7 @@ final class SettingsScreenshots: XCTestCase {
     private func capture(
         _ settings: AppSettings,
         named name: String,
-        user: PublicUser? = nil,
+        user: PublicUser? = LoginViewModel.previewUsers.first,
         serverURL: String? = "https://ishi.example.test",
         devices: [ScreenshotHarness.Device] = [.phone]
     ) throws {
@@ -21,7 +21,7 @@ final class SettingsScreenshots: XCTestCase {
             NavigationStack {
                 SettingsList(
                     model: .preview(settings),
-                    user: user ?? LoginViewModel.previewUsers.first,
+                    user: user,
                     avatarURL: nil,
                     serverURL: serverURL,
                     onSignOut: {}
