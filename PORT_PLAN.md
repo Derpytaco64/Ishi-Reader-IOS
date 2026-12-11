@@ -37,6 +37,37 @@ code that is still fresh. Installing on-device, by contrast, costs an App ID aga
 
 ---
 
+## Phase 0 outcome (complete bar the SideStore install)
+
+All three workflows are green on `f6b6634`. `check` runs in ~6 min, `release` produces a
+verified arm64 IPA, `snapshot` produces real screenshots. The remaining gate item is installing
+the IPA via SideStore, which needs a physical device.
+
+Four things the pipeline taught us that were not obvious when this plan was written:
+
+1. **The runner has Xcode 26.3, not the Xcode 16 assumed here.** `xcode-version` is now pinned to
+   `'26' rather than `latest-stable`, so a major toolchain bump cannot land unannounced -- a
+   failure mode with no local Mac to diagnose it.
+2. **Creating an asset catalog silently obliges you to supply an AppIcon**, and the build fails
+   without one.
+3. **Two separate silent failures shipped green.** The screenshot harness wrote blank white PNGs
+   (`UIWindow.drawHierarchy` does not render on a scene-less window; now uses `ImageRenderer`),
+   and a malformed `AppIcon/Contents.json` -- `"scale"` present, required `"size": "1024x1024"`
+   missing -- made actool emit no icon, no warning, and a blank app. Neither failed CI. The
+   standing lesson for this project: **with no Mac, "CI went green" is not evidence it worked.**
+   Every output now carries an assertion -- the harness fails on a flat render, and `check`
+   verifies packaging invariants against the built bundle.
+4. **Build-output assertions belong in CI, not unit tests.** An attempt to assert the icon from
+   XCTest failed because `CFBundleIconName` is written in Release but not Debug. The invariants
+   that hold across configurations are the loose `AppIcon*.png` files and `Assets.car` size.
+
+Still outstanding: the app icon is a static frame from an animated GIF and is a detailed
+illustration -- worth reviewing at home-screen size. `check` at ~6 min is close enough to the
+5-minute target that the planned CI optimisation pass (dropping Homebrew, caching DerivedData,
+splitting the job) is deferred until it actually hurts.
+
+---
+
 ## Architecture decisions
 
 | Android | iOS | Why |
