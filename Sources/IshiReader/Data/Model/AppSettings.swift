@@ -39,6 +39,17 @@ public enum CoverSize: String, Codable, CaseIterable, Sendable {
         case .large: return 160
         }
     }
+
+    /// Whole columns for Home's "wraps to a grid" shelves. The library's grid is adaptive and
+    /// derives its own column count from `minWidth`; Home's My Library shelf sits inside an outer
+    /// scroll view, so it lays out fixed rows instead and needs the count stated.
+    public var homeGridColumns: Int {
+        switch self {
+        case .small: return 4
+        case .medium: return 3
+        case .large: return 2
+        }
+    }
 }
 
 /// The Home tab's shelves. Declaration order is default display order, matching how
