@@ -138,8 +138,14 @@ public final class HomeViewModel {
         return best > 0 ? best : nil
     }
 
-    /// A candidate with its progress resolved. A named type rather than a tuple because it
-    /// crosses a concurrent task group, where `Sendable` has to be stated.
+    /// A book that has been read somewhere, with the time it was read.
+    private struct Candidate: Sendable {
+        let book: Book
+        let lastReadAt: Double
+    }
+
+    /// A candidate with its progress resolved. Named types rather than tuples because both cross
+    /// a concurrent task group, where `Sendable` has to be stated.
     private struct Measured: Sendable {
         let book: Book
         let lastReadAt: Double
@@ -151,8 +157,9 @@ public final class HomeViewModel {
         dismissed: [String: Double],
         localTimestamps: [String: Int64]
     ) async -> [ContinueReadingItem] {
-        let candidates = allBooks.compactMap { book -> (book: Book, lastReadAt: Double)? in
-            Self.effectiveLastReadAt(book, localTimestamps).map { (book, $0) }
+        let candidates = allBooks.compactMap { book -> Candidate? in
+            Self.effectiveLastReadAt(book, localTimestamps)
+                .map { Candidate(book: book, lastReadAt: $0) }
         }
         guard !candidates.isEmpty else { return [] }
 

@@ -70,22 +70,26 @@ public actor PositionRepository {
     public func localPercents(manifestURLs: [String]) async -> [String: Double] {
         guard !manifestURLs.isEmpty else { return [:] }
 
-        let rows: ([ExactPercentRecord], [PositionRecord]) = (try? await database.writer.read { database in
-            (
-                try ExactPercentRecord.filter(manifestURLs.contains(Column("manifestUrl"))).fetchAll(database),
-                try PositionRecord.filter(manifestURLs.contains(Column("manifestUrl"))).fetchAll(database)
-            )
-        }) ?? ([], [])
+        let percents: [String: Double] = (try? await database.writer.read { database in
+            var percents: [String: Double] = [:]
+            let positions = try PositionRecord
+                .filter(manifestURLs.contains(Column("manifestUrl")))
+                .fetchAll(database)
+            for position in positions {
+                guard let progression = position.progression else { continue }
+                percents[position.manifestUrl] = roundPercent(progression)
+            }
+            // Second, so it overwrites: the page-accurate figure wins where there is one.
+            let exact = try ExactPercentRecord
+                .filter(manifestURLs.contains(Column("manifestUrl")))
+                .fetchAll(database)
+            for row in exact {
+                percents[row.manifestUrl] = row.percent
+            }
+            return percents
+        }) ?? [:]
 
-        var result: [String: Double] = [:]
-        for position in rows.1 {
-            guard let progression = position.progression else { continue }
-            result[position.manifestUrl] = roundPercent(progression)
-        }
-        for exact in rows.0 {
-            result[exact.manifestUrl] = exact.percent
-        }
-        return result.filter { $0.value > 0 }
+        return percents.filter { $0.value > 0 }
     }
 
     // MARK: - Writing

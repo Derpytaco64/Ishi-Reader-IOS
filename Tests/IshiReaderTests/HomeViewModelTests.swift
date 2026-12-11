@@ -258,7 +258,7 @@ final class HomeViewModelTests: XCTestCase {
     // MARK: - Loading
 
     func testACachedLibraryIsPaintedAndAnUnreachableServerIsNotAnError() async throws {
-        try stub([book("b1", lastReadAt: 1_000, addedAt: 1)])
+        try stub([book("b1", addedAt: 1, lastReadAt: 1_000)])
         await model.refresh()
         XCTAssertFalse(model.isEmpty)
 

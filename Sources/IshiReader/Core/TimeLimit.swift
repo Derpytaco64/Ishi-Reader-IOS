@@ -40,31 +40,31 @@ public func withTimeLimit<T: Sendable>(
 /// per-request time box above would then expire on requests that had not been sent yet -- turning
 /// a slow refresh into a wrong one. Bounding the fan-out keeps every timeout measuring the thing
 /// it is supposed to measure.
-public func mapConcurrently<Element: Sendable, Result: Sendable>(
+public func mapConcurrently<Element: Sendable, Output: Sendable>(
     _ elements: [Element],
     limit: Int,
-    _ transform: @escaping @Sendable (Element) async -> Result
-) async -> [Result] {
+    _ transform: @escaping @Sendable (Element) async -> Output
+) async -> [Output] {
     guard !elements.isEmpty else { return [] }
     let bound = max(1, limit)
 
-    return await withTaskGroup(of: (Int, Result).self) { group in
-        var results = [Result?](repeating: nil, count: elements.count)
+    return await withTaskGroup(of: IndexedOutput<Output>.self) { group in
+        var results = [Output?](repeating: nil, count: elements.count)
         var next = 0
 
         while next < min(bound, elements.count) {
             let index = next
             let element = elements[index]
-            group.addTask { (index, await transform(element)) }
+            group.addTask { IndexedOutput(index: index, output: await transform(element)) }
             next += 1
         }
 
-        while let (index, result) = await group.next() {
-            results[index] = result
+        while let finished = await group.next() {
+            results[finished.index] = finished.output
             if next < elements.count {
-                let nextIndex = next
-                let element = elements[nextIndex]
-                group.addTask { (nextIndex, await transform(element)) }
+                let index = next
+                let element = elements[index]
+                group.addTask { IndexedOutput(index: index, output: await transform(element)) }
                 next += 1
             }
         }
@@ -72,4 +72,11 @@ public func mapConcurrently<Element: Sendable, Result: Sendable>(
         // Every index was filled: the loop above only exits once each task has reported.
         return results.map { $0! }
     }
+}
+
+/// A result paired with where it belongs in the output. A named type rather than a tuple because
+/// it crosses a task group, where `Sendable` has to be spelled out.
+private struct IndexedOutput<Output: Sendable>: Sendable {
+    let index: Int
+    let output: Output
 }

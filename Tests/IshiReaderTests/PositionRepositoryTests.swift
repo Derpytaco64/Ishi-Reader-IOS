@@ -60,7 +60,7 @@ final class PositionRepositoryTests: XCTestCase {
     /// server disagrees, and the local one is what survives -- pushed, not overwritten.
     func testAPendingLocalWritePushesAndIsNotOverwritten() async throws {
         try store(PositionRecord.saving(manifestUrl: manifestURL, locator: locator(0.2), pendingSync: true))
-        stubPosition(.ok("{}"))
+        stubPosition(StubURLProtocol.ok("{}"))
 
         let settled = await repository.reconcile(manifestURL: manifestURL)
         XCTAssertTrue(settled)
@@ -81,7 +81,7 @@ final class PositionRepositoryTests: XCTestCase {
     func testReadingBackwardsIsNotUndoneByAFurtherAlongServerPosition() async throws {
         try store(PositionRecord.saving(manifestUrl: manifestURL, locator: locator(0.1), pendingSync: true))
         // The server would answer with 90% if it were asked. It must not be asked.
-        stubPosition(.ok(locatorJSON(0.9)))
+        stubPosition(StubURLProtocol.ok(locatorJSON(0.9)))
 
         await repository.reconcile(manifestURL: manifestURL)
 
@@ -108,7 +108,7 @@ final class PositionRepositoryTests: XCTestCase {
                 at: tenMinutesAgo
             )
         )
-        stubPosition(.ok("{}"))
+        stubPosition(StubURLProtocol.ok("{}"))
 
         await repository.reconcile(manifestURL: manifestURL)
 
@@ -118,7 +118,7 @@ final class PositionRepositoryTests: XCTestCase {
 
     func testAFailedPushLeavesTheRowQueued() async throws {
         try store(PositionRecord.saving(manifestUrl: manifestURL, locator: locator(0.4), pendingSync: true))
-        stubPosition(.unreachable())
+        stubPosition(StubURLProtocol.unreachable())
 
         let settled = await repository.reconcile(manifestURL: manifestURL)
         XCTAssertFalse(settled)
@@ -162,7 +162,7 @@ final class PositionRepositoryTests: XCTestCase {
     // MARK: - Nothing pending: adopt the server
 
     func testWithNothingPendingTheServersPositionIsAdopted() async throws {
-        stubPosition(.ok(locatorJSON(0.75)))
+        stubPosition(StubURLProtocol.ok(locatorJSON(0.75)))
 
         let settled = await repository.reconcile(manifestURL: manifestURL)
         XCTAssertTrue(settled)
@@ -188,7 +188,7 @@ final class PositionRepositoryTests: XCTestCase {
                 at: yesterday
             )
         )
-        stubPosition(.ok(locatorJSON(0.5)))
+        stubPosition(StubURLProtocol.ok(locatorJSON(0.5)))
 
         await repository.reconcile(manifestURL: manifestURL)
 
@@ -197,7 +197,7 @@ final class PositionRepositoryTests: XCTestCase {
     }
 
     func testABookNeverReadAnywhereStaysAbsent() async throws {
-        stubPosition(.ok("{}"))
+        stubPosition(StubURLProtocol.ok("{}"))
 
         let settled = await repository.reconcile(manifestURL: manifestURL)
         XCTAssertTrue(settled, "there is nothing unresolved about a book nobody has opened")
@@ -206,7 +206,7 @@ final class PositionRepositoryTests: XCTestCase {
 
     func testAnUnreachableServerLeavesTheLocalRowAlone() async throws {
         try store(PositionRecord.saving(manifestUrl: manifestURL, locator: locator(0.6), pendingSync: false))
-        stubPosition(.unreachable())
+        stubPosition(StubURLProtocol.unreachable())
 
         let settled = await repository.reconcile(manifestURL: manifestURL)
         XCTAssertFalse(settled)
@@ -238,7 +238,7 @@ final class PositionRepositoryTests: XCTestCase {
     func testFlushPushesEveryQueuedRow() async throws {
         await repository.savePosition(manifestURL: "a", locator: locator(0.1))
         await repository.savePosition(manifestURL: "b", locator: locator(0.2))
-        stubPosition(.ok("{}"))
+        stubPosition(StubURLProtocol.ok("{}"))
 
         let hadPending = await repository.hasPendingPositions()
         XCTAssertTrue(hadPending)
