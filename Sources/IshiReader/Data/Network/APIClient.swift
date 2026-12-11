@@ -1,0 +1,170 @@
+import Foundation
+
+/// Talks to one Ishi-Read instance.
+///
+/// The server address is something the user types -- it is a self-hosted app, there is no fixed
+/// API host -- so the base URL is settable at runtime rather than baked in, mirroring
+/// `NetworkModule.configure` on Android. Unlike Retrofit there is nothing to rebuild when it
+/// changes: the URL is resolved per request.
+///
+/// An `actor` because `baseURL` is mutated from the settings screen while requests are in flight
+/// from several screens at once.
+public actor APIClient {
+
+    public private(set) var baseURL: URL?
+
+    private let session: URLSession
+
+    /// Authentication is an httpOnly `ishi_session` cookie, not a bearer token, so every request
+    /// has to carry the cookie jar.
+    ///
+    /// `HTTPCookieStorage.shared` is all that takes: the server sets a 30-day `Max-Age`, and
+    /// Foundation persists any cookie with an expiry to the app container and reloads it on
+    /// launch. Android needed a hand-written `PersistentCookieJar` only because OkHttp ships no
+    /// cookie store at all.
+    ///
+    /// This is also why there is no Keychain code here, which the plan had pencilled in: the only
+    /// secret is that cookie, and moving it to the Keychain would mean reimplementing cookie
+    /// persistence by hand for no real gain -- the container already gets
+    /// `CompleteUntilFirstUserAuthentication` protection, the same as anywhere else the app
+    /// writes.
+    private let cookieStorage: HTTPCookieStorage
+
+    public init(
+        cookieStorage: HTTPCookieStorage = .shared,
+        configuration: URLSessionConfiguration = APIClient.defaultConfiguration()
+    ) {
+        self.cookieStorage = cookieStorage
+        configuration.httpCookieStorage = cookieStorage
+        self.session = URLSession(configuration: configuration)
+    }
+
+    public static func defaultConfiguration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.httpShouldSetCookies = true
+        // Matches the Android client's 30s read timeout. Deliberately not relying on
+        // `waitsForConnectivity`: an offline cold start has to fail quickly so the login screen
+        // can fall through to the downloaded-only library instead of hanging on a spinner.
+        configuration.timeoutIntervalForRequest = 30
+        configuration.waitsForConnectivity = false
+        return configuration
+    }
+
+    // MARK: - Configuration
+
+    /// - Throws: `APIError.invalidServerURL` if the input cannot be made into an http(s) URL.
+    public func configure(serverURL: String) throws {
+        let url = try ServerURL.normalise(serverURL)
+        guard url != baseURL else { return }
+        baseURL = url
+        Log.network.info("configured server (host length \(url.host?.count ?? 0))")
+    }
+
+    public var isConfigured: Bool { baseURL != nil }
+
+    /// Scheme, host and port of the configured server with no trailing slash -- lets callers turn
+    /// a server-relative path (a `PublicUser.avatarUrl`, a `Book.cover`) into something loadable.
+    public func absoluteURL(forServerPath path: String) -> URL? {
+        guard let baseURL else { return nil }
+        let suffix = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return URL(string: baseURL.absoluteString + "/" + suffix)
+    }
+
+    /// Drops the session cookie. Called after a logout, and after a 401 that proves the stored
+    /// cookie is dead, so the next launch goes straight to the login screen.
+    public func clearSession() {
+        guard let baseURL, let cookies = cookieStorage.cookies(for: baseURL) else { return }
+        for cookie in cookies { cookieStorage.deleteCookie(cookie) }
+        Log.session.info("cleared \(cookies.count) cookie(s) for the configured server")
+    }
+
+    // MARK: - Sending
+
+    /// Sends a request and decodes its body.
+    public func send<T: Decodable>(_ endpoint: Endpoint, as type: T.Type) async throws -> T {
+        let data = try await perform(endpoint)
+        do {
+            return try IshiJSON.decode(type, from: data)
+        } catch {
+            // Public on purpose: a DecodingError names the type and the coding key it choked on,
+            // not the value, and without it a decode failure on a device is undiagnosable.
+            Log.network.error(
+                "decode failed for \(endpoint.path, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
+            throw APIError.decoding(underlying: error)
+        }
+    }
+
+    /// Sends a request whose response body is not needed. Several routes answer `{"ok": true}`,
+    /// which no caller reads.
+    public func send(_ endpoint: Endpoint) async throws {
+        _ = try await perform(endpoint)
+    }
+
+    /// Streams a response to a file rather than into memory -- the publication download, which
+    /// runs to hundreds of megabytes for an audiobook. The Android client marks the same call
+    /// `@Streaming` for the same reason.
+    ///
+    /// The returned file lives in a temporary location and must be moved before this function is
+    /// called again.
+    public func download(_ endpoint: Endpoint) async throws -> URL {
+        let request = try urlRequest(for: endpoint)
+        do {
+            let (fileURL, response) = try await session.download(for: request)
+            try check(response, body: nil, endpoint: endpoint)
+            return fileURL
+        } catch let error as URLError {
+            throw APIError.unreachable(error)
+        }
+    }
+
+    private func perform(_ endpoint: Endpoint) async throws -> Data {
+        let request = try urlRequest(for: endpoint)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            Log.network.info(
+                "\(endpoint.method.rawValue, privacy: .public) \(endpoint.path, privacy: .public) unreachable: \(error.code.rawValue)"
+            )
+            throw APIError.unreachable(error)
+        }
+        try check(response, body: data, endpoint: endpoint)
+        return data
+    }
+
+    private func check(_ response: URLResponse, body: Data?, endpoint: Endpoint) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        guard !(200..<300).contains(http.statusCode) else { return }
+
+        // Every route that rejects a request answers with `{"error": "..."}`, and the wording is
+        // written to be shown ("Username is required", "Forbidden"). Fall back to nil rather than
+        // surfacing a parse failure for a body that was never JSON.
+        var message: String?
+        if let body, let parsed = try? IshiJSON.decode(APIErrorBody.self, from: body) {
+            message = parsed.error
+        }
+        Log.network.info(
+            "\(endpoint.method.rawValue, privacy: .public) \(endpoint.path, privacy: .public) -> \(http.statusCode)"
+        )
+        throw APIError.http(status: http.statusCode, message: message)
+    }
+
+    private func urlRequest(for endpoint: Endpoint) throws -> URLRequest {
+        guard let baseURL else { throw APIError.notConfigured }
+        guard let url = endpoint.url(relativeTo: baseURL) else {
+            throw APIError.invalidServerURL(baseURL.absoluteString)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = endpoint.method.rawValue
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body = endpoint.body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+}

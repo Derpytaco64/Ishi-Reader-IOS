@@ -85,8 +85,10 @@ final class RequestEncodingTests: XCTestCase {
     func testLoginAppearanceFieldsAlwaysSendTheirValue() throws {
         XCTAssertEqual(try json(LoginThemeModeField(loginThemeMode: "dark")),
                        #"{"loginThemeMode":"dark"}"#)
+        // Doubled delimiters: a colour literal puts `"#` inside the string, which would close a
+        // single-`#` raw string early.
         XCTAssertEqual(try json(LoginAccentColorField(loginAccentColor: "#2f6fed")),
-                       #"{"loginAccentColor":"#2f6fed"}"#)
+                       ##"{"loginAccentColor":"#2f6fed"}"##)
     }
 
     /// The library-prefs route does a shallow top-level merge, so a patch must contain only the
@@ -98,7 +100,7 @@ final class RequestEncodingTests: XCTestCase {
         ]
         XCTAssertEqual(
             try json(patch),
-            #"{"accentColor":"#EDDA49","theme":"dark"}"#
+            ##"{"accentColor":"#EDDA49","theme":"dark"}"##
         )
     }
 
