@@ -149,7 +149,7 @@ public actor APIClient {
         Log.network.info(
             "\(endpoint.method.rawValue, privacy: .public) \(endpoint.path, privacy: .public) -> \(http.statusCode)"
         )
-        throw APIError.http(status: http.statusCode, message: message)
+        throw APIError.http(status: http.statusCode, message: message, body: body)
     }
 
     private func urlRequest(for endpoint: Endpoint) throws -> URLRequest {

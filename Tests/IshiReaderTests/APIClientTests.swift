@@ -1,48 +1,6 @@
 import XCTest
 @testable import IshiReader
 
-/// Intercepts requests so `APIClient` can be exercised without a server.
-///
-/// A `URLProtocol` stub rather than a protocol-oriented seam in `APIClient` itself: the point is
-/// to test the real `URLSession` path, including the `URLRequest` that actually gets built. A
-/// hand-rolled transport abstraction would test the abstraction instead.
-final class StubURLProtocol: URLProtocol {
-    /// Answers a request with either a response plus body, or a failure.
-    typealias Handler = (URLRequest) -> Result<(HTTPURLResponse, Data), Error>
-
-    // Plain static mutable state: the project builds in Swift 5 language mode (see project.yml),
-    // where this needs no isolation annotation, and each test resets it in setUp.
-    static var handler: Handler?
-    /// Every request that reached the transport, so assertions can check what was sent.
-    static var received: [URLRequest] = []
-
-    static func reset() {
-        handler = nil
-        received = []
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        Self.received.append(request)
-        guard let handler = Self.handler else {
-            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
-            return
-        }
-        switch handler(request) {
-        case .success(let (response, data)):
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
-            client?.urlProtocolDidFinishLoading(self)
-        case .failure(let error):
-            client?.urlProtocol(self, didFailWithError: error)
-        }
-    }
-
-    override func stopLoading() {}
-}
-
 final class APIClientTests: XCTestCase {
 
     private var client: APIClient!
