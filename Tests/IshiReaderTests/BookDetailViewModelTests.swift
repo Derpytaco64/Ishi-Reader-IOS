@@ -88,7 +88,7 @@ final class BookDetailViewModelTests: XCTestCase {
 
     func testAnUnreachableServerLeavesTheCachedProgressShowing() async throws {
         let target = book()
-        try database.writer.write { database in
+        try await database.writer.write { database in
             try PositionRecord.saving(
                 manifestUrl: target.manifestURL,
                 locator: .object(["locations": .object(["totalProgression": .double(0.6)])]),

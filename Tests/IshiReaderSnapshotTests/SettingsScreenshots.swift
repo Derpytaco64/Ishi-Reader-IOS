@@ -1,0 +1,110 @@
+import XCTest
+import SwiftUI
+@testable import IshiReader
+
+/// The settings sheet, which on Android is a navigation drawer. It is the densest form in the app
+/// -- two segmented pickers, a wrapping grid of colour swatches, four shelf rows each with a
+/// switch and two arrows, and an about section -- and almost all of it is judged by eye: whether
+/// the swatch grid wraps evenly, whether the selected swatch's tick is legible on both a light and
+/// a dark colour, and whether the shelf rows' arrows stay reachable beside a switch.
+@MainActor
+final class SettingsScreenshots: XCTestCase {
+
+    private func capture(
+        _ settings: AppSettings,
+        named name: String,
+        user: PublicUser? = nil,
+        serverURL: String? = "https://ishi.example.test",
+        devices: [ScreenshotHarness.Device] = [.phone]
+    ) throws {
+        try ScreenshotHarness.capture(
+            NavigationStack {
+                SettingsList(
+                    model: .preview(settings),
+                    user: user ?? LoginViewModel.previewUsers.first,
+                    avatarURL: nil,
+                    serverURL: serverURL,
+                    onSignOut: {}
+                )
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .appSettings(settings)
+                .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+            },
+            named: name,
+            devices: devices
+        )
+    }
+
+    func testDefaults() throws {
+        try capture(
+            AppSettings(),
+            named: "Settings-1-Defaults",
+            devices: ScreenshotHarness.Device.allCases
+        )
+    }
+
+    /// A custom accent, which has to reach the tint of every control on this very sheet -- the
+    /// switches and the segmented pickers included.
+    func testACustomAccent() throws {
+        var settings = AppSettings()
+        settings.accentColor = "#4C7DF0"
+        settings.coverSize = .large
+        try capture(settings, named: "Settings-2-Custom-Accent")
+    }
+
+    /// A light accent is the case where a tick drawn in white would vanish, so the swatch picks
+    /// its tick colour by luminance.
+    func testALightAccentKeepsItsTickLegible() throws {
+        var settings = AppSettings()
+        settings.accentColor = "#E8F0A0"
+        try capture(settings, named: "Settings-3-Light-Accent")
+    }
+
+    /// Reordered and partly hidden shelves: the first row's up arrow and the last row's down
+    /// arrow have to read as unavailable rather than merely doing nothing.
+    func testReorderedAndHiddenShelves() throws {
+        var settings = AppSettings()
+        settings.shelfOrder = [.myLibrary, .continueReading, .recentlyAdded, .lastSeriesRead]
+        settings.shelfVisibility = [.recentlyAdded: false, .lastSeriesRead: false]
+        try capture(settings, named: "Settings-4-Shelves", devices: [.phone, .phoneSmall])
+    }
+
+    /// The theme is a stored preference rather than the device's, so both explicit choices need
+    /// looking at -- a light-mode user on a dark phone is a real case here.
+    func testExplicitLightTheme() throws {
+        var settings = AppSettings()
+        settings.theme = .light
+        try capture(settings, named: "Settings-5-Light-Theme")
+    }
+
+    func testExplicitDarkTheme() throws {
+        var settings = AppSettings()
+        settings.theme = .dark
+        try capture(settings, named: "Settings-6-Dark-Theme")
+    }
+
+    /// A long server URL and a long display name, which is what the account row actually has to
+    /// survive -- a self-hosted address is rarely short.
+    func testALongAccountRow() throws {
+        let user = PublicUser(
+            id: "u1",
+            username: "a-fairly-long-username",
+            name: "A Display Name That Keeps Going",
+            avatarUrl: nil
+        )
+        try capture(
+            AppSettings(),
+            named: "Settings-7-Long-Account",
+            user: user,
+            serverURL: "https://books.a-rather-long-subdomain.example-hostname.test:15080",
+            devices: [.phoneSmall]
+        )
+    }
+
+    /// No signed-in user resolved yet -- offline, on a cold launch. The sheet still has to be
+    /// usable rather than showing a blank row where the account is.
+    func testNoUserResolved() throws {
+        try capture(AppSettings(), named: "Settings-8-No-User", user: nil, serverURL: nil)
+    }
+}

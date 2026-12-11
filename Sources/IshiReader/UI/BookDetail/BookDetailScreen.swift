@@ -3,12 +3,15 @@ import SwiftUI
 public struct BookDetailScreen: View {
 
     @State private var model: BookDetailViewModel
-    private let onRead: (Book) -> Void
+    private let onRead: ((Book) -> Void)?
     private let onOpenSeries: ((Book) -> Void)?
 
+    /// - Parameter onRead: Nil where there is nothing to open the book *with*. The reader arrives
+    ///   in the next phase, so the shell passes nil and the action is shown disabled and
+    ///   explained rather than silently doing nothing.
     public init(
         model: BookDetailViewModel,
-        onRead: @escaping (Book) -> Void,
+        onRead: ((Book) -> Void)? = nil,
         onOpenSeries: ((Book) -> Void)? = nil
     ) {
         self._model = State(initialValue: model)
@@ -28,7 +31,7 @@ public struct BookDetailScreen: View {
 struct BookDetailContent: View {
 
     let model: BookDetailViewModel
-    let onRead: (Book) -> Void
+    let onRead: ((Book) -> Void)?
     let onOpenSeries: ((Book) -> Void)?
 
     @Environment(\.appSettings) private var settings
@@ -143,17 +146,36 @@ struct BookDetailContent: View {
     // MARK: - Action
 
     private var primaryAction: some View {
-        Button {
-            onRead(book)
-        } label: {
-            Label(model.primaryActionTitle, systemImage: book.isAudiobook ? "play.fill" : "book.fill")
-                .font(.body.weight(.medium))
-                .foregroundStyle(IshiTheme.onAccent(settings.accentColor))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
-                .background(accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                onRead?(book)
+            } label: {
+                Label(model.primaryActionTitle, systemImage: book.isAudiobook ? "play.fill" : "book.fill")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(IshiTheme.onAccent(settings.accentColor))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(
+                        accent.opacity(onRead == nil ? 0.4 : 1),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(onRead == nil)
+
+            // Said out loud rather than left as a button that looks live and does nothing. This
+            // build is installed to look at the shell, so a dead control with no explanation
+            // would read as a bug in it.
+            if onRead == nil {
+                Text(
+                    book.isAudiobook
+                        ? "Playback arrives with the audiobook player."
+                        : "Opening books arrives with the reader."
+                )
+                .font(.caption)
+                .foregroundStyle(IshiTheme.onSurfaceVariant)
+            }
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Pieces

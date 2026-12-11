@@ -1,0 +1,211 @@
+import SwiftUI
+
+/// The four top-level destinations.
+public enum MainTab: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case home
+    case library
+    case series
+    case shelves
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .home: return "Home"
+        case .library: return "Library"
+        case .series: return "Series"
+        case .shelves: return "Shelves"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .home: return "house"
+        case .library: return "books.vertical"
+        case .series: return "square.stack"
+        case .shelves: return "bookmark"
+        }
+    }
+}
+
+/// The signed-in app.
+///
+/// Android puts these four on a swipeable pager under a shared tab strip, with its own logo and
+/// avatar row above it. This is a `TabView` with a bottom bar instead -- the iOS idiom, and the
+/// one that gives per-tab navigation stacks for free. The consequence worth naming: the tabs here
+/// do not swipe between each other, because a horizontal swipe inside the reader and the comic
+/// viewer means something else entirely, and a shell that swipes would be fighting them.
+///
+/// Every tab's view model is created once, here, and lives as long as the session -- so switching
+/// tabs keeps each one's scroll position, search text and selected series, exactly as the pager
+/// does on Android.
+public struct MainTabsScreen: View {
+
+    private let environment: AppEnvironment
+    private let onSignOut: () -> Void
+
+    @State private var homeModel: HomeViewModel
+    @State private var libraryModel: LibraryViewModel
+    @State private var seriesModel: SeriesViewModel
+    @State private var shelvesModel: ShelvesViewModel
+    @State private var settingsModel: SettingsViewModel
+
+    @State private var selectedTab: MainTab = .home
+    @State private var isShowingSettings = false
+    @State private var user: PublicUser?
+    @State private var avatarURL: URL?
+    @State private var serverURL: String?
+
+    /// `enteredOffline` is deliberately not a parameter. Whether the library on screen came
+    /// from the cache is something each repository fetch discovers for itself and reports as
+    /// `isStale`, which is more accurate than the login screen's guess and is already what every
+    /// screen's offline notice reads.
+    public init(environment: AppEnvironment, onSignOut: @escaping () -> Void) {
+        self.environment = environment
+        self.onSignOut = onSignOut
+
+        self._homeModel = State(
+            initialValue: HomeViewModel(
+                library: environment.library,
+                positions: environment.positions,
+                libraryPrefs: environment.libraryPrefs,
+                api: environment.api
+            )
+        )
+        self._libraryModel = State(
+            initialValue: LibraryViewModel(library: environment.library, api: environment.api)
+        )
+        self._seriesModel = State(
+            initialValue: SeriesViewModel(library: environment.library, api: environment.api)
+        )
+        self._shelvesModel = State(
+            initialValue: ShelvesViewModel(
+                library: environment.library,
+                libraryPrefs: environment.libraryPrefs,
+                api: environment.api
+            )
+        )
+        self._settingsModel = State(
+            initialValue: SettingsViewModel(libraryPrefs: environment.libraryPrefs)
+        )
+    }
+
+    private var settings: AppSettings { settingsModel.settings }
+
+    public var body: some View {
+        TabView(selection: $selectedTab) {
+            ForEach(MainTab.allCases) { tab in
+                TabStack(
+                    environment: environment,
+                    user: user,
+                    avatarURL: avatarURL,
+                    onOpenSettings: { isShowingSettings = true },
+                    onOpenSeries: openSeries
+                ) { select in
+                    screen(for: tab, onSelect: select)
+                }
+                .tabItem { Label(tab.title, systemImage: tab.systemImage) }
+                .tag(tab)
+            }
+        }
+        .appSettings(settings)
+        .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsSheet(
+                model: settingsModel,
+                user: user,
+                avatarURL: avatarURL,
+                serverURL: serverURL,
+                onSignOut: onSignOut
+            )
+            .appSettings(settings)
+            .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+        }
+        .task { await start() }
+    }
+
+    @ViewBuilder
+    private func screen(for tab: MainTab, onSelect: @escaping (Book) -> Void) -> some View {
+        switch tab {
+        case .home:
+            HomeScreen(model: homeModel, settings: settings, onSelect: onSelect)
+        case .library:
+            LibraryScreen(model: libraryModel, coverSize: settings.coverSize, onSelect: onSelect)
+        case .series:
+            SeriesScreen(model: seriesModel, coverSize: settings.coverSize, onSelect: onSelect)
+        case .shelves:
+            ShelvesScreen(model: shelvesModel, coverSize: settings.coverSize, onSelect: onSelect)
+        }
+    }
+
+    /// Reads the settings and the signed-in user once per session.
+    ///
+    /// The settings fetch has to happen *here* rather than wherever `SettingsViewModel` was
+    /// built: the login screen configures the API client, so anything fetched before that would
+    /// quietly get the defaults and keep them for the rest of the process.
+    private func start() async {
+        serverURL = environment.preferences.serverURL
+        await settingsModel.reload()
+
+        let current = try? await environment.auth.fetchCurrentUser()
+        user = current?.user ?? (try? await environment.auth.cachedUser())
+        if let path = user?.avatarUrl, !path.isEmpty {
+            avatarURL = await environment.api.absoluteURL(forServerPath: path)
+        }
+    }
+
+    /// Jumps from a book to its series, which means changing tab as well as selection -- the
+    /// series view is a tab, not something pushed on top of wherever the user was.
+    private func openSeries(_ book: Book) {
+        seriesModel.select(seriesOf: book)
+        selectedTab = .series
+    }
+}
+
+/// One tab's navigation stack: the screen, the shared top-bar buttons, and the push to a book.
+///
+/// A stack per tab rather than one shared one, so a book opened from Home and a book opened from
+/// a shelf each pop back where they came from.
+private struct TabStack<Content: View>: View {
+
+    let environment: AppEnvironment
+    let user: PublicUser?
+    let avatarURL: URL?
+    let onOpenSettings: () -> Void
+    let onOpenSeries: (Book) -> Void
+    /// Handed the push closure rather than a finished view, because the thing a screen does with
+    /// a tapped book is append to *this* stack -- which only exists in here.
+    @ViewBuilder let content: (@escaping (Book) -> Void) -> Content
+
+    @State private var path: [Book] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content { book in path.append(book) }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onOpenSettings) {
+                            AvatarCircle(name: user?.displayName ?? "?", url: avatarURL, diameter: 28)
+                        }
+                        .accessibilityLabel("Settings")
+                    }
+                }
+                .navigationDestination(for: Book.self) { book in
+                    BookDetailScreen(
+                        model: BookDetailViewModel(
+                            book: book,
+                            positions: environment.positions,
+                            api: environment.api
+                        ),
+                        onOpenSeries: book.series == nil ? nil : { book in
+                            // Pop back to the tab's root first: the detail screen is about to be
+                            // replaced by a different tab, and leaving it on this stack means
+                            // coming back to a book the user has moved on from.
+                            path.removeAll()
+                            onOpenSeries(book)
+                        }
+                    )
+                }
+        }
+    }
+}

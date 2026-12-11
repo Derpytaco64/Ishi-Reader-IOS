@@ -14,6 +14,7 @@ final class BookDetailScreenshots: XCTestCase {
         named name: String,
         percentRead: Double? = nil,
         settings: AppSettings = AppSettings(),
+        onRead: ((Book) -> Void)? = { _ in },
         onOpenSeries: ((Book) -> Void)? = { _ in },
         devices: [ScreenshotHarness.Device] = [.phone]
     ) throws {
@@ -21,7 +22,7 @@ final class BookDetailScreenshots: XCTestCase {
             NavigationStack {
                 BookDetailContent(
                     model: .preview(book: book, percentRead: percentRead),
-                    onRead: { _ in },
+                    onRead: onRead,
                     onOpenSeries: onOpenSeries
                 )
                 .appSettings(settings)
@@ -98,6 +99,17 @@ final class BookDetailScreenshots: XCTestCase {
             named: "BookDetail-8-Light-Accent",
             percentRead: 55,
             settings: light
+        )
+    }
+
+    /// What this phase actually ships: the action disabled and explained, because there is no
+    /// reader behind it yet. A live-looking button that does nothing would read as a broken shell.
+    func testTheReadActionWhenThereIsNoReaderYet() throws {
+        try capture(
+            BookDetailViewModel.previewBook,
+            named: "BookDetail-10-No-Reader",
+            percentRead: 42.5,
+            onRead: nil
         )
     }
 
