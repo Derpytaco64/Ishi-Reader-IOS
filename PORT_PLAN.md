@@ -70,12 +70,13 @@ splitting the job) is deferred until it actually hurts.
 
 ## Phase 1 outcome (models, network, database)
 
-Three commits: the wire models, the network layer, the GRDB schema. Each landed separately so a
-failure would name its own cause — with CI as the only compiler, a single large commit turns one
-mistake into a guessing game.
+Green on `9191187`: 165 tests, 0 failures. Four commits — the wire models, the network layer, the
+GRDB schema, and a fix — each landed separately so a failure would name its own cause. With CI as
+the only compiler, a single large commit turns one mistake into a guessing game; as it was, the
+first run reported exactly three errors and all three were one cause.
 
-Six things worth recording, three of them behavioural bugs that Swift's defaults would have
-introduced on their own:
+Seven things worth recording, four of them behavioural bugs that Swift's or a library's defaults
+would have introduced on their own:
 
 1. **kotlinx falls back to a constructor default for an absent key; Swift's synthesised `Codable`
    throws.** `/api/auth/users` strips `isAdmin`, `needsPasswordSetup` and `anilistConnected`
@@ -110,9 +111,29 @@ introduced on their own:
    silently falls back to *every* default — losing the user's theme and accent colour too. The iOS
    repository reads each key independently.
 
+7. **A stored reading position came back as `false`.** GRDB's automatic JSON encoding only
+   applies to a `Decodable` property that asks its decoder for a *keyed or unkeyed* container — a
+   struct or an array. `JSONValue` asks for a single-value container, because a JSON value can be
+   a bare string or number as easily as an object, so GRDB handed it the raw column text and the
+   first thing `JSONValue.init(from:)` tries is `Bool`. Every book would have reset to page one on
+   launch. `JSONValue` is now `DatabaseValueConvertible` outright, storing JSON text explicitly
+   rather than by accident; `[JSONValue]` and `[String: JSONValue]` were fine throughout, because
+   the container is what decides.
+
+   **How it was caught is the point.** The write succeeded, the read succeeded, and the value was
+   wrong — a third instance of this project's recurring failure shape. It surfaced only because
+   the round-trip test compared the *whole* locator rather than asserting it was non-nil. A
+   non-nil check would have passed. Assert the value, not its presence.
+
 `FixtureInventoryTests` exists because of Phase 0's lesson: it compares the fixture directory
 against a written-down inventory, so a new capture cannot sit untested and a broken `#filePath`
 cannot quietly turn the whole decode suite into a no-op.
+
+GRDB is pinned to an exact version (`7.12.1`) rather than a range, for the same reason Xcode is:
+with no Mac, a dependency that quietly resolves differently between a green run and a release
+build is a defect nobody can reproduce. Adding it pushed `check` from ~6 to ~10 minutes on a cold
+SPM cache; the cache key is `hashFiles('project.yml')`, so that cost recurs only when the
+dependency list actually changes.
 
 ---
 
