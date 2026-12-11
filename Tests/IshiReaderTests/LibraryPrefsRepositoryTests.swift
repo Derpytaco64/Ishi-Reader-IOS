@@ -168,7 +168,8 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         stubPrefsUnreachable()
         await repository.patch(["accentColor": "#EDDA49"])
 
-        XCTAssertTrue(await repository.hasPendingPatch())
+        let pendingAfterOfflineEdit = await repository.hasPendingPatch()
+        XCTAssertTrue(pendingAfterOfflineEdit)
         let pending = try await database.writer.read { database in
             try PendingLibraryPrefsPatchRecord.fetchOne(database, key: singletonRowID)
         }
@@ -178,7 +179,8 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
     func testASuccessfulPushClearsTheOutbox() async throws {
         stubPrefs("{}")
         await repository.patch(["accentColor": "#EDDA49"])
-        XCTAssertFalse(await repository.hasPendingPatch())
+        let pendingAfterSuccessfulPush = await repository.hasPendingPatch()
+        XCTAssertFalse(pendingAfterSuccessfulPush)
     }
 
     /// Successive offline edits merge into one row rather than queueing separately, and the push
@@ -190,7 +192,8 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         await repository.patch(["theme": "dark"])
 
         stubPrefs("{}")
-        XCTAssertTrue(await repository.flushPendingPatch())
+        let flushed = await repository.flushPendingPatch()
+        XCTAssertTrue(flushed)
 
         let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })
         let sent = try IshiJSON.decode(
@@ -199,20 +202,24 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
         )
         XCTAssertEqual(sent["accentColor"], "#EDDA49")
         XCTAssertEqual(sent["theme"], "dark")
-        XCTAssertFalse(await repository.hasPendingPatch())
+        let pendingAfterFlush = await repository.hasPendingPatch()
+        XCTAssertFalse(pendingAfterFlush)
     }
 
     func testFlushingAnEmptyOutboxSucceedsWithoutSending() async throws {
         stubPrefs("{}")
-        XCTAssertTrue(await repository.flushPendingPatch())
+        let emptyFlush = await repository.flushPendingPatch()
+        XCTAssertTrue(emptyFlush)
         XCTAssertFalse(StubURLProtocol.received.contains { $0.httpMethod == "POST" })
     }
 
     func testFlushReportsFailureSoItCanBeRetried() async throws {
         stubPrefsUnreachable()
         await repository.patch(["theme": "dark"])
-        XCTAssertFalse(await repository.flushPendingPatch())
-        XCTAssertTrue(await repository.hasPendingPatch())
+        let failedFlush = await repository.flushPendingPatch()
+        XCTAssertFalse(failedFlush)
+        let pendingAfterFailedFlush = await repository.hasPendingPatch()
+        XCTAssertTrue(pendingAfterFailedFlush)
     }
 
     /// A read right after an offline edit can reach the server before the outbox flushes.
@@ -269,14 +276,17 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
                 as: UTF8.self
             )
         )
-        XCTAssertEqual(await repository.customShelves(), shelves)
+        let storedShelves = await repository.customShelves()
+        XCTAssertEqual(storedShelves, shelves)
     }
 
     /// One malformed shelf must not empty the list wholesale, and must not disturb other keys.
     func testAMalformedShelvesValueDegradesToEmptyWithoutAffectingSettings() async throws {
         stubPrefs(#"{"customShelves":"not an array","theme":"dark"}"#)
-        XCTAssertEqual(await repository.customShelves(), [])
-        XCTAssertEqual(await repository.settings().theme, .dark)
+        let shelvesFromAMalformedValue = await repository.customShelves()
+        XCTAssertEqual(shelvesFromAMalformedValue, [])
+        let themeAlongsideMalformedShelves = await repository.settings().theme
+        XCTAssertEqual(themeAlongsideMalformedShelves, .dark)
     }
 
     func testContinueReadingDismissals() async throws {
@@ -291,7 +301,8 @@ final class LibraryPrefsRepositoryTests: XCTestCase {
 
     func testAniListLinkCanBeAddedAndRemoved() async throws {
         stubPrefs(#"{"anilistLinks":{"sample series":{"mediaId":12,"syncEnabled":true}}}"#)
-        XCTAssertEqual(await repository.aniListLinks()["sample series"]?.mediaId, 12)
+        let linkedMediaID = await repository.aniListLinks()["sample series"]?.mediaId
+        XCTAssertEqual(linkedMediaID, 12)
 
         await repository.setAniListLink(seriesKey: "sample series", link: nil)
         let request = try XCTUnwrap(StubURLProtocol.received.last { $0.httpMethod == "POST" })

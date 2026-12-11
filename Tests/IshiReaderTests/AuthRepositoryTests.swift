@@ -171,7 +171,8 @@ final class AuthRepositoryTests: XCTestCase {
         let current = try await repository.fetchCurrentUser()
         XCTAssertEqual(current.user.username, "Guest")
         XCTAssertFalse(current.isStale)
-        XCTAssertEqual(try await repository.cachedUser()?.username, "Guest")
+        let cachedUsername = try await repository.cachedUser()?.username
+        XCTAssertEqual(cachedUsername, "Guest")
     }
 
     /// The server answered. Whatever it said, the user is logged out -- and must be sent to the
@@ -235,11 +236,13 @@ final class AuthRepositoryTests: XCTestCase {
     func testLogoutClearsTheCachedUser() async throws {
         StubURLProtocol.route(["/api/auth/me": StubURLProtocol.ok(Self.guest)])
         _ = try await repository.fetchCurrentUser()
-        XCTAssertNotNil(try await repository.cachedUser())
+        let cachedBeforeLogout = try await repository.cachedUser()
+        XCTAssertNotNil(cachedBeforeLogout)
 
         StubURLProtocol.route(["/api/auth/logout": StubURLProtocol.ok("{}")])
         await repository.logout()
-        XCTAssertNil(try await repository.cachedUser())
+        let cachedAfterLogout = try await repository.cachedUser()
+        XCTAssertNil(cachedAfterLogout)
     }
 
     /// A server that cannot be reached must not trap the user in a signed-in state.
@@ -249,7 +252,8 @@ final class AuthRepositoryTests: XCTestCase {
 
         StubURLProtocol.route(["/api/auth/logout": StubURLProtocol.unreachable()])
         await repository.logout()
-        XCTAssertNil(try await repository.cachedUser())
+        let cachedAfterOfflineLogout = try await repository.cachedUser()
+        XCTAssertNil(cachedAfterOfflineLogout)
     }
 
     // MARK: - Profile
@@ -263,7 +267,8 @@ final class AuthRepositoryTests: XCTestCase {
 
         let user = try await repository.updateProfile(name: "New Name")
         XCTAssertEqual(user.name, "New Name")
-        XCTAssertEqual(try await repository.cachedUser()?.name, "New Name")
+        let cachedName = try await repository.cachedUser()?.name
+        XCTAssertEqual(cachedName, "New Name")
     }
 
     /// Avatar, profile and password are the three routes whose validation wording is the whole
@@ -293,7 +298,9 @@ final class AuthRepositoryTests: XCTestCase {
             "/api/settings/login-theme-mode": StubURLProtocol.ok(#"{"loginThemeMode":"light"}"#),
         ])
 
-        XCTAssertEqual(try await repository.loginAccentColor(), "#EDDA49")
-        XCTAssertEqual(try await repository.loginThemeMode(), .light)
+        let accent = try await repository.loginAccentColor()
+        XCTAssertEqual(accent, "#EDDA49")
+        let theme = try await repository.loginThemeMode()
+        XCTAssertEqual(theme, .light)
     }
 }

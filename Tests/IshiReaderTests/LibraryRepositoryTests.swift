@@ -124,17 +124,20 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertEqual(found?.url, book.url)
 
         // Looked up by the *decoded* manifest URL, not the encoded `/read/manifest/...` route.
-        XCTAssertNil(try await repository.cachedBook(manifestURL: book.url))
+        let lookedUpByEncodedURL = try await repository.cachedBook(manifestURL: book.url)
+        XCTAssertNil(lookedUpByEncodedURL)
     }
 
     func testCachedBooksIsEmptyRatherThanFailingBeforeAnyFetch() async throws {
-        XCTAssertEqual(try await repository.cachedBooks().count, 0)
+        let cachedCount = try await repository.cachedBooks().count
+        XCTAssertEqual(cachedCount, 0)
     }
 
     // MARK: - Manifest cache
 
     func testClearingTheServerManifestCacheReturnsTheCount() async throws {
         StubURLProtocol.route(["/api/books": StubURLProtocol.ok(#"{"clearedCount":504}"#)])
-        XCTAssertEqual(try await repository.clearServerManifestCache(), 504)
+        let clearedCount = try await repository.clearServerManifestCache()
+        XCTAssertEqual(clearedCount, 504)
     }
 }
