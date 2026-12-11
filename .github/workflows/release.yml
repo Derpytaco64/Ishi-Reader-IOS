@@ -93,6 +93,14 @@ jobs:
           fi
           file "$APP/IshiReader"
 
+          # A malformed asset catalog does not fail the build -- actool emits no icon and no
+          # warning, and the IPA installs blank. Caught that way once already.
+          if ! plutil -extract CFBundleIconName raw "$APP/Info.plist" >/dev/null 2>&1; then
+            echo "::error::No CFBundleIconName -- this IPA would install with no app icon"
+            exit 1
+          fi
+          echo "app icon present ($(stat -f%z "$APP/Assets.car") byte Assets.car)"
+
           NAME="IshiReader-${{ steps.version.outputs.version }}-unsigned.ipa"
           rm -rf build/Payload
           mkdir -p build/Payload

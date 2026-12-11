@@ -32,19 +32,6 @@ final class AppInfoTests: XCTestCase {
         XCTAssertTrue(modes.contains("audio"))
     }
 
-    /// A malformed AppIcon Contents.json does not fail the build -- actool simply emits no icon
-    /// and no warning, and the app ships with a blank one. That happened once already (the entry
-    /// carried "scale" but omitted the required "size": "1024x1024"), and the only symptom was a
-    /// byte-identical Assets.car. When actool does compile an icon it writes CFBundleIconName, so
-    /// asserting on that turns a silent omission into a failing test.
-    func testAppIconWasCompiledIntoTheBundle() {
-        XCTAssertNotNil(
-            Bundle.main.object(forInfoDictionaryKey: "CFBundleIconName"),
-            "No CFBundleIconName: actool produced no app icon. Check "
-            + "Assets.xcassets/AppIcon.appiconset/Contents.json."
-        )
-    }
-
     func testDeviceIdentifierIsResolved() {
         XCTAssertFalse(AppInfo.deviceIdentifier.isEmpty)
         XCTAssertNotEqual(AppInfo.deviceIdentifier, "unknown")

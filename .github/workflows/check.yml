@@ -50,11 +50,39 @@ jobs:
             -scheme IshiReader \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
             -clonedSourcePackagesDirPath .spm-cache \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             | xcbeautify
+
+      # Packaging invariants, checked against the real device artifact. These live here rather than
+      # in a unit test because they are properties of the built bundle, not app logic -- and
+      # because a malformed asset catalog does not fail the build: actool emits no icon, no
+      # warning, and the app ships blank. That shipped once already.
+      - name: Verify packaging invariants
+        run: |
+          set -euo pipefail
+          APP="build/dd/Build/Products/Debug-iphoneos/IshiReader.app"
+          PLIST="$APP/Info.plist"
+          test -f "$PLIST" || { echo "::error::No Info.plist at $PLIST"; exit 1; }
+
+          plutil -extract CFBundleIconName raw "$PLIST" >/dev/null 2>&1 \
+            || { echo '::error::No CFBundleIconName -- actool produced no app icon. The 1024 entry in AppIcon.appiconset/Contents.json needs "size": "1024x1024".'; exit 1; }
+
+          # A catalog carrying the 1024x1024 icon is ~1.1MB; without it, ~18KB. The threshold only
+          # has to tell those two apart.
+          SIZE=$(stat -f%z "$APP/Assets.car")
+          [ "$SIZE" -ge 200000 ] \
+            || { echo "::error::Assets.car is only ${SIZE} bytes -- too small to hold the app icon"; exit 1; }
+          echo "app icon present (Assets.car ${SIZE} bytes)"
+
+          plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw "$PLIST" | grep -qx true \
+            || { echo "::error::ATS arbitrary loads not set -- the app cannot reach plain-HTTP LAN servers"; exit 1; }
+          plutil -extract UIBackgroundModes raw "$PLIST" | grep -qx audio \
+            || { echo "::error::Background audio missing -- audiobook playback would stop on lock"; exit 1; }
+          echo "ATS and background audio declared"
 
       # Hardcoding a simulator name breaks whenever the runner image bumps Xcode, so resolve
       # whatever iPhone this image actually has.
