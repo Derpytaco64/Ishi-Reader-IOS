@@ -91,30 +91,7 @@ public struct BookCoverCard: View {
     }
 
     private var cover: some View {
-        AsyncImage(url: coverURL) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().aspectRatio(contentMode: .fill)
-            case .failure:
-                placeholder(systemImage: book.isAudiobook ? "headphones" : "book.closed")
-            default:
-                placeholder(systemImage: nil)
-            }
-        }
-        .clipped()
-    }
-
-    /// Also the offline state: a LAN instance's covers are unreachable the moment you leave the
-    /// house, so a missing cover is routine rather than an error.
-    private func placeholder(systemImage: String?) -> some View {
-        ZStack {
-            IshiTheme.surfaceVariant
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(IshiTheme.onSurfaceVariant.opacity(0.6))
-            }
-        }
+        CoverImage(url: coverURL, title: book.title, isAudiobook: book.isAudiobook)
     }
 
     private var selectionBadge: some View {

@@ -1,0 +1,227 @@
+import SwiftUI
+
+public struct BookDetailScreen: View {
+
+    @State private var model: BookDetailViewModel
+    private let onRead: (Book) -> Void
+    private let onOpenSeries: ((Book) -> Void)?
+
+    public init(
+        model: BookDetailViewModel,
+        onRead: @escaping (Book) -> Void,
+        onOpenSeries: ((Book) -> Void)? = nil
+    ) {
+        self._model = State(initialValue: model)
+        self.onRead = onRead
+        self.onOpenSeries = onOpenSeries
+    }
+
+    public var body: some View {
+        BookDetailContent(model: model, onRead: onRead, onOpenSeries: onOpenSeries)
+            // Re-read on every appearance, not only the first: coming back from the reader has to
+            // move the dial, and on iOS that is a reappearance rather than a fresh navigation.
+            .task { await model.refresh() }
+    }
+}
+
+/// The rendering, with no loading of its own, so the screenshot harness can capture each state.
+struct BookDetailContent: View {
+
+    let model: BookDetailViewModel
+    let onRead: (Book) -> Void
+    let onOpenSeries: ((Book) -> Void)?
+
+    @Environment(\.appSettings) private var settings
+
+    private var book: Book { model.book }
+    private var accent: Color { IshiTheme.accent(settings.accentColor) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                primaryAction
+                chipRow(model.metadataChips)
+                if !book.tags.isEmpty {
+                    section("Genres") { chipRow(book.tags) }
+                }
+                if !book.narrators.isEmpty {
+                    section("Narrators") { chipRow([book.narrators.joined(separator: ", ")]) }
+                }
+                if let description = book.description, !description.isEmpty {
+                    section("Description") {
+                        Text(description)
+                            .font(.body)
+                            .foregroundStyle(IshiTheme.onSurface)
+                    }
+                }
+            }
+            .padding(16)
+            // Every piece of text here is selectable, the same way the Android version wraps its
+            // whole body: a description, a publisher or a date is something people copy.
+            .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity)
+        .background(IshiTheme.background)
+        .navigationTitle(book.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 16) {
+            CoverImage(url: model.coverURL, title: book.title, isAudiobook: book.isAudiobook)
+                .frame(width: 120)
+                // Audiobook art is square, like an album cover, rather than the portrait 2:3
+                // book jacket everything else uses.
+                .aspectRatio(book.isAudiobook ? 1 : 2.0 / 3.0, contentMode: .fit)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(IshiTheme.onSurface)
+                if let subtitle = book.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(IshiTheme.onSurfaceVariant)
+                }
+                if !book.author.isEmpty {
+                    Text(book.author)
+                        .font(.subheadline)
+                        .foregroundStyle(IshiTheme.onSurface)
+                }
+                if let seriesLabel = model.seriesLabel {
+                    seriesRow(seriesLabel)
+                }
+                if book.isAudiobook {
+                    Text("Audiobook")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(accent)
+                }
+                if let percent = model.percentRead {
+                    progress(percent).padding(.top, 8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Tappable where there is somewhere to go. The series screen owns that navigation, so a
+    /// caller with no way to reach it -- a preview, a screenshot -- gets plain text rather than a
+    /// button that does nothing.
+    @ViewBuilder
+    private func seriesRow(_ label: String) -> some View {
+        if let onOpenSeries {
+            Button { onOpenSeries(book) } label: {
+                HStack(spacing: 2) {
+                    Text(label)
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                .font(.footnote)
+                .foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(IshiTheme.onSurfaceVariant)
+        }
+    }
+
+    private func progress(_ percent: Double) -> some View {
+        HStack(spacing: 12) {
+            ProgressDial(percent: percent, accent: accent)
+            if let timeRemaining = model.timeRemaining {
+                Text("Time remaining: \(timeRemaining)")
+                    .font(.caption)
+                    .foregroundStyle(IshiTheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    // MARK: - Action
+
+    private var primaryAction: some View {
+        Button {
+            onRead(book)
+        } label: {
+            Label(model.primaryActionTitle, systemImage: book.isAudiobook ? "play.fill" : "book.fill")
+                .font(.body.weight(.medium))
+                .foregroundStyle(IshiTheme.onAccent(settings.accentColor))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Pieces
+
+    private func section<Content: View>(
+        _ title: String,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IshiTheme.onSurface)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func chipRow(_ values: [String]) -> some View {
+        if !values.isEmpty {
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(values, id: \.self) { value in
+                    Text(value)
+                        .font(.caption)
+                        .foregroundStyle(IshiTheme.onSurface)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(IshiTheme.surfaceVariant, in: Capsule())
+                }
+            }
+        }
+    }
+}
+
+/// The percentage, as a ring with the number inside it. Ports the website's `ReadProgressDial`.
+struct ProgressDial: View {
+    let percent: Double
+    let accent: Color
+    var diameter: CGFloat = 56
+
+    private var fraction: Double { min(1, max(0, percent / 100)) }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(IshiTheme.surfaceVariant, lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                // Starts at the top and runs clockwise, which is what a progress ring means;
+                // SwiftUI's own zero angle is at three o'clock.
+                .rotationEffect(.degrees(-90))
+            Text(formatPercent(percent / 100))
+                .font(.caption2)
+                .foregroundStyle(IshiTheme.onSurface)
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityLabel("\(formatPercent(percent / 100)) read")
+    }
+}
+
+#if DEBUG
+#Preview("Book detail") {
+    NavigationStack {
+        BookDetailContent(
+            model: .preview(book: BookDetailViewModel.previewBook, percentRead: 42.5),
+            onRead: { _ in },
+            onOpenSeries: { _ in }
+        )
+    }
+}
+#endif
