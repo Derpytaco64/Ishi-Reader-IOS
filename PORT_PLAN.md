@@ -161,9 +161,11 @@ unit-tested functions so this scheduling difference cannot corrupt data.
 
 ### Platform divergences to accept
 
-- **Dictionary lookup** — Android's `ACTION_PROCESS_TEXT` app-picker has no iOS equivalent. Use
-  the system Look Up sheet (`UIReferenceLibraryViewController`) plus a share-sheet fallback.
-  `ReaderSettingsSheet`'s per-device dictionary-app picker disappears on iOS.
+- **Dictionary lookup** — superseded; see “What the server source settles” above. Android’s
+  `ACTION_PROCESS_TEXT` app-picker has no iOS equivalent, but the server exposes
+  `POST /api/dictionary`, which is what the website itself uses — so iOS calls that, with the
+  system Look Up sheet as a secondary action rather than the substitute. `ReaderSettingsSheet`’s
+  per-device dictionary-app picker still disappears on iOS.
 - **Volume-button page turning** — no public API. Achievable by KVO on
   `AVAudioSession.outputVolume`; App Store would reject it, SideStore does not care. Ship it
   behind a setting, as on Android.
