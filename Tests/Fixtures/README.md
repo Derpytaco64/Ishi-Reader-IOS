@@ -37,8 +37,12 @@ Captured as a low-privilege guest, which shapes what is here:
 
 - `settings_*` and `admin_users` are **403 bodies**, not success payloads. Useful for error
   decoding; useless for the success shapes, which still need writing from `ApiService.kt`.
-- Most annotation endpoints returned **empty collections** (`{"items":[]}`). The envelope is
-  confirmed; the per-item shape is not. Treat `Note`, `Highlight` and `Bookmark` element decoding
-  as unverified until a fixture with real items exists.
+- `userdata_highlights`, `userdata_bookmarks` and `userdata_notes` now carry **real items**,
+  created on the guest account specifically to capture the shapes and deleted from the server
+  afterwards. The round-trip confirmed two things worth knowing: the server stores annotation
+  items **byte-for-byte verbatim** (it validates nothing beyond `id`), and fractional timestamps
+  survive exactly (`1765000222000.789` came back unchanged). Swift must round-trip `Double`
+  precision and must not drop unknown `locator` fields.
+- The audiobook and comic equivalents are still empty collections — envelope only.
 - `comic_reading_progression.json` and `userdata_position.json` **do** carry populated structures,
   so locator and comic-chapter decoding are genuinely exercised.

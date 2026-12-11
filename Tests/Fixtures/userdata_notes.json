@@ -1,3 +1,26 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "user888",
+      "locator": {
+        "href": "sample-aa19ffb2.xhtml",
+        "type": "application/xhtml+xml",
+        "title": "Sample Book 146",
+        "locations": {
+          "progression": 0.6611,
+          "totalProgression": 0.5002,
+          "position": 119
+        },
+        "text": {
+          "before": "",
+          "highlight": "a passage worth remembering",
+          "after": ""
+        }
+      },
+      "text": "Captured by the iOS port to confirm the stored note shape. **Markdown** is preserved verbatim.",
+      "createdAt": 1765000222000.789,
+      "updatedAt": 1765000333000.012,
+      "chapterTitle": "Chapter 7"
+    }
+  ]
 }

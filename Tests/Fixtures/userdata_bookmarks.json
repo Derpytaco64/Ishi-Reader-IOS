@@ -1,3 +1,19 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "user520",
+      "locator": {
+        "href": "sample-90cd3ae1.xhtml",
+        "type": "application/xhtml+xml",
+        "title": "Sample Book 224",
+        "locations": {
+          "progression": 0,
+          "totalProgression": 0.3104,
+          "position": 77
+        }
+      },
+      "createdAt": 1765000111000.456,
+      "chapterTitle": "Chapter 5"
+    }
+  ]
 }

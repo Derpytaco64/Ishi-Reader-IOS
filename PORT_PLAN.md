@@ -98,8 +98,8 @@ reading positions for anyone using both clients.
 
 **Visibility tags filter `/api/books` per user.** `visibilityTags.ts` scopes the library: a user
 holding no tags sees everything, a user holding tags sees only matching series/books, and admins
-always see everything. It is transparent to a reading client, but the Android admin panel has no
-tag management, so porting that panel verbatim reproduces the gap.
+always see everything. It is transparent to a reading client, and since iOS ships no admin
+panel at all (below), tag administration is simply out of scope here.
 
 **Nine server routes the Android client never calls**, worth knowing before declaring parity:
 
@@ -243,6 +243,20 @@ the real plan.
 
 ---
 
+## Deliberately out of scope
+
+**The admin panel is not being ported.** Android has one (`AdminScreen.kt`, 756 lines, plus a
+592-line view model and most of the `api/admin/*` surface); iOS will not, for now. It is the
+largest single feature that no ordinary reader ever opens, and dropping it also removes the
+visibility-tag question entirely — tag administration is admin-only, so there is nothing left
+to decide. Server-side visibility filtering still applies to iOS users transparently, exactly
+as it does on Android.
+
+This is the only change so far to the original “full feature parity” scope. It can be revisited
+once the reading experience is complete; nothing else depends on it.
+
+---
+
 ## Phased delivery
 
 Every phase after 0 ends in an installable IPA, so parity is approached through a working app
@@ -258,7 +272,7 @@ rather than a long dark period.
 | 5 | Offline + sync | Book downloads, per-book status rings, delete-local, full offline entry, outbox + reconcilers, foreground/BGTask drain, migration tooling. |
 | 6 | Audiobooks | AVPlayer engine, lock-screen/Control Center transport, chapter-aware scrub bar with ticks, chapter list, listening-session tracking, square cover handling. |
 | 7 | Comics / CBZ | Readium fixed-layout/image navigator, `ComicInfo.xml` reading-progression + RTL, pinch-zoom and double-tap. **Risk:** Android needed a patched navigator fork for this; iOS will have its own distinct bugs. |
-| 8 | Stats, admin, tracking | User stats screen + weekly chart, reading/listening timers + sheets, colour-wheel accent picker, admin panel, AniList connect (PIN flow via `ASWebAuthenticationSession`) + progress tracking, image viewer overlay, update check. |
+| 8 | Stats, tracking | User stats screen + weekly chart, reading/listening timers + sheets, colour-wheel accent picker, AniList connect (PIN flow via `ASWebAuthenticationSession`) + progress tracking, image viewer overlay, update check. **No admin panel** — see “Deliberately out of scope”. |
 | 9 | Release polish | App icon, launch screen, release notes, version/update-check parity with `UpdateCheckRepository`. |
 
 **Expected duration: multiple months.** Full parity is ~24.5k lines of which roughly three

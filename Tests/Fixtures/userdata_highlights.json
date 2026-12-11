@@ -1,3 +1,27 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "user174",
+      "locator": {
+        "href": "sample-5dd51de1.xhtml",
+        "type": "application/xhtml+xml",
+        "title": "Sample Book 395",
+        "locations": {
+          "progression": 0.4213,
+          "totalProgression": 0.1187,
+          "position": 42,
+          "cssSelector": "body > section > p:nth-child(12)",
+          "partialCfi": "/4/2[chap03]/10/1:0"
+        },
+        "text": {
+          "before": "He had been walking for hours when ",
+          "highlight": "the lights of the city finally appeared",
+          "after": " over the ridge, pale and uncertain."
+        }
+      },
+      "color": "yellow",
+      "createdAt": 1765000000000.123,
+      "chapterTitle": "Chapter 3"
+    }
+  ]
 }
