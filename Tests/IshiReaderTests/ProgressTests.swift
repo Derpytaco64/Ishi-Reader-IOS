@@ -29,10 +29,18 @@ final class ProgressTests: XCTestCase {
 
     /// A 0/0 division in an empty reading-history bucket produces NaN, and "nan%" in the UI is
     /// worse than "0.0%".
-    func testFormatPercentTreatsNonFiniteInputAsZero() {
+    /// Note that non-finite means zero, *not* clamped: `+infinity` renders as "0.0%", not
+    /// "100.0%". That is what the Kotlin does (`takeIf { isFinite() } ?: 0.0` runs before the
+    /// clamp), and it is the better reading anyway -- an infinite fraction is a division bug, and
+    /// claiming the book is finished is a more confident lie than claiming it is unstarted.
+    func testFormatPercentTreatsNonFiniteInputAsZeroNotClamped() {
         XCTAssertEqual(formatPercent(.nan), "0.0%")
-        XCTAssertEqual(formatPercent(.infinity), "100.0%")
+        XCTAssertEqual(formatPercent(.infinity), "0.0%")
         XCTAssertEqual(formatPercent(-.infinity), "0.0%")
+
+        // Finite out-of-range input *is* clamped -- only non-finite input shortcuts to zero.
+        XCTAssertEqual(formatPercent(2), "100.0%")
+        XCTAssertEqual(formatPercent(-1), "0.0%")
     }
 
     func testProgressionIsReadFromARealLocator() throws {

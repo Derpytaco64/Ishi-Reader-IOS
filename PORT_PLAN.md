@@ -68,6 +68,54 @@ splitting the job) is deferred until it actually hurts.
 
 ---
 
+## Phase 1 outcome (models, network, database)
+
+Three commits: the wire models, the network layer, the GRDB schema. Each landed separately so a
+failure would name its own cause — with CI as the only compiler, a single large commit turns one
+mistake into a guessing game.
+
+Six things worth recording, three of them behavioural bugs that Swift's defaults would have
+introduced on their own:
+
+1. **kotlinx falls back to a constructor default for an absent key; Swift's synthesised `Codable`
+   throws.** `/api/auth/users` strips `isAdmin`, `needsPasswordSetup` and `anilistConnected`
+   before anyone is signed in, so the login picker's *first* request would have failed
+   `keyNotFound`. Every model with a defaulted field hand-writes `init(from:)` over two helpers in
+   `CodableSupport.swift`; `encode(to:)` stays synthesised so the shared `CodingKeys` enum keeps
+   the two directions from drifting.
+2. **`ListeningTimeRequest` must send `startedAt: null` explicitly.** The route validates it as
+   `(startedAt !== null && typeof startedAt !== "number")`, and an absent key is `undefined`,
+   which fails both halves and 400s. Swift's synthesised encoder uses `encodeIfPresent` for
+   optionals and would have omitted it — rejecting every "stopped listening" flush, i.e. exactly
+   the case where it is nil.
+3. **Query values are percent-encoded down to the RFC 3986 unreserved set**, not left to
+   `URLComponents`, which leaves `+` and `=` alone. Every userdata route is keyed by `manifestUrl`
+   and those URLs embed a base64-encoded filesystem path; a `+` reaching Next.js unencoded is
+   decoded as a space by `URLSearchParams`, so that book would hash to a different identity and
+   silently lose its position, highlights and reading time.
+4. **No Keychain.** The only secret is the httpOnly `ishi_session` cookie, the server sets a
+   30-day `Max-Age`, and `HTTPCookieStorage` already persists it to the app container with the
+   same protection class everything else here gets. Android needed a hand-written
+   `PersistentCookieJar` only because OkHttp ships no cookie store at all. A test asserts the
+   cookie parses as persistent rather than session-only, since that one property is the
+   difference between staying signed in and being signed out on every cold start.
+5. **The migrator is not `eraseDatabaseOnSchemaChange`.** Android's
+   `fallbackToDestructiveMigration()` is defensible there; here the outbox tables hold writes the
+   server has never seen, so a silent wipe on a schema change would discard a highlight or a
+   reading session the user actually made, without saying anything.
+6. **A real divergence found in Android, left unfixed there but not repeated here.** The website
+   writes a numeric pixel width into library-prefs' `coverSize`; both mobile clients write
+   `"small"`/`"medium"`/`"large"`. Android decodes the whole prefs blob through one struct inside
+   a `runCatching`, so for any account that has touched the website's cover-size slider, Android
+   silently falls back to *every* default — losing the user's theme and accent colour too. The iOS
+   repository reads each key independently.
+
+`FixtureInventoryTests` exists because of Phase 0's lesson: it compares the fixture directory
+against a written-down inventory, so a new capture cannot sit untested and a broken `#filePath`
+cannot quietly turn the whole decode suite into a no-op.
+
+---
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android
@@ -130,11 +178,11 @@ Two of those change decisions recorded above:
 | Readium Kotlin toolkit 3.1.1 | [Readium swift-toolkit](https://github.com/readium/swift-toolkit) **3.11.x** via SPM | Direct analog. Pin stable 3.11.x — **not** the 4.0.0-alpha. Covers EPUB reflowable + fixed-layout, CBZ/comics, PDF, audiobook |
 | Room + KSP | **GRDB.swift** | Not SwiftData. Explicit SQL + migrations port 1:1 from the DAOs, run headlessly in tests, and fail loudly — all of which matter enormously with no debugger |
 | Retrofit + OkHttp | URLSession + `Codable` | `ApiService.kt` transcribes mechanically into an `Endpoint` enum |
-| `PersistentCookieJar` | `HTTPCookieStorage` + Keychain-archived cookies | Server uses cookie sessions |
+| `PersistentCookieJar` | `HTTPCookieStorage`, nothing else | Server uses cookie sessions. The Keychain this row originally called for turned out to be unnecessary — see Phase 1 outcome |
 | WorkManager | `BGProcessingTaskRequest` + foreground/network-restore drain | See caveat below |
 | Media3 / ExoPlayer | `AVPlayer` + `AVAudioSession(.playback)` + `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` | `UIBackgroundModes: [audio]` is an Info.plist key, **not** a restricted entitlement — works unsigned |
 | Coil | `AsyncImage` + a small disk cache | |
-| DataStore | `UserDefaults` (prefs) + Keychain (session) | |
+| DataStore | `UserDefaults` | Server URL, "was logged in", downloaded-only toggle. No session state: that is the cookie |
 | **Hand-maintained `.xcodeproj`** | **XcodeGen `project.yml`, generated in CI** | The single most important decision — see below |
 
 **Deployment target: iOS 17.0.** Readium's floor is 15.0, but 17 unlocks `@Observable`, mature
@@ -265,7 +313,7 @@ rather than a long dark period.
 | # | Phase | Covers |
 |---|---|---|
 | **0** | **Pipeline proof** | New public repo, `project.yml`, three workflows, hello-world IPA **installed on-device via SideStore**. Stop here until it works. |
-| 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, Keychain session, cookie persistence, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. |
+| 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, cookie-backed session, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. **See Phase 1 outcome.** |
 | 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, book detail, series view, shelves with emoji icons, settings drawer. |
 | 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. |
 | 4 | Annotations | Highlights with colour picker, bookmarks, notes with Markdown rendering, annotations panel with jump + flash animation, selection menu. |

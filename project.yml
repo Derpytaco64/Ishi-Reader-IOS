@@ -30,12 +30,26 @@ settings:
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGN_ENTITLEMENTS: ""
 
+# Pinned exactly rather than by range. With no Mac in the loop, a dependency that silently
+# resolves to a new minor version between a green run and a release build is a defect nobody can
+# reproduce locally -- see PORT_PLAN.md ("Replacing the Mac").
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    exactVersion: 7.12.1
+
 targets:
   IshiReader:
     type: application
     platform: iOS
     sources:
       - path: Sources/IshiReader
+    dependencies:
+      # SQLite, not SwiftData: the Room schema being ported has explicit versioned migrations and
+      # offline outbox tables whose correctness has to be testable headlessly. SwiftData would
+      # hide the schema and cannot be driven from an XCTest without a running app.
+      - package: GRDB
+        product: GRDB
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ishireader.app
@@ -79,6 +93,14 @@ targets:
       - path: Tests/IshiReaderTests
     dependencies:
       - target: IshiReader
+      # Declared again here so the test files can `import GRDB` to drive the schema directly --
+      # DatabaseTests reads rows with raw SQL to check that enum columns hold their raw string and
+      # not a JSON-quoted one, which needs GRDB's own API, not the app's wrappers. `link: false`
+      # because the host app already links it: the symbols resolve through BUNDLE_LOADER, and
+      # linking a static library into both would duplicate it.
+      - package: GRDB
+        product: GRDB
+        link: false
     settings:
       base:
         # Set explicitly rather than relying on XcodeGen inferring a host app, so `@testable

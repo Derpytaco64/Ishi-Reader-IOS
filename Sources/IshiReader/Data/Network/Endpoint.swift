@@ -98,8 +98,7 @@ public enum ServerURL {
     /// - Throws: `APIError.invalidServerURL` when the result still is not an http(s) URL with a
     ///   host.
     public static func normalise(_ input: String) throws -> URL {
-        var trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw APIError.invalidServerURL(input) }
 
         // Keyed on "://" rather than a `hasPrefix("http")` check. Prefixing https onto something
@@ -125,6 +124,14 @@ public enum ServerURL {
         // Schemes are case-insensitive, so store one spelling rather than letting "HTTPS://" and
         // "https://" compare as two different servers in `configure`.
         components.scheme = scheme
+
+        // Trailing slashes come off the *path*, after parsing, not off the raw input before it.
+        // Stripping them first turns a scheme-only "https://" into "https:", which then has
+        // another scheme prefixed onto it and validates as the host "https" -- a nonsense URL
+        // accepted as a real one. CI caught exactly that.
+        var path = components.path
+        while path.hasSuffix("/") { path.removeLast() }
+        components.path = path
 
         guard let url = components.url else { throw APIError.invalidServerURL(input) }
         return url
