@@ -61,6 +61,11 @@ jobs:
       # in a unit test because they are properties of the built bundle, not app logic -- and
       # because a malformed asset catalog does not fail the build: actool emits no icon, no
       # warning, and the app ships blank. That shipped once already.
+      #
+      # Note the invariants chosen. CFBundleIconName is NOT one of them: Xcode writes it in Release
+      # but not in Debug, so asserting it here fails on a perfectly good build. The loose AppIcon
+      # PNGs and the Assets.car size appear in both configurations and are absent when the icon is
+      # genuinely missing, which is exactly the distinction worth guarding.
       - name: Verify packaging invariants
         run: |
           set -euo pipefail
@@ -68,19 +73,25 @@ jobs:
           PLIST="$APP/Info.plist"
           test -f "$PLIST" || { echo "::error::No Info.plist at $PLIST"; exit 1; }
 
-          plutil -extract CFBundleIconName raw "$PLIST" >/dev/null 2>&1 \
-            || { echo '::error::No CFBundleIconName -- actool produced no app icon. The 1024 entry in AppIcon.appiconset/Contents.json needs "size": "1024x1024".'; exit 1; }
+          ICONS=$(find "$APP" -maxdepth 1 -name 'AppIcon*.png' | wc -l | tr -d ' ')
+          if [ "$ICONS" -eq 0 ]; then
+            echo '::error::No AppIcon*.png in the bundle -- actool produced no app icon. The 1024 entry in AppIcon.appiconset/Contents.json needs "size": "1024x1024".'
+            exit 1
+          fi
 
           # A catalog carrying the 1024x1024 icon is ~1.1MB; without it, ~18KB. The threshold only
           # has to tell those two apart.
           SIZE=$(stat -f%z "$APP/Assets.car")
-          [ "$SIZE" -ge 200000 ] \
-            || { echo "::error::Assets.car is only ${SIZE} bytes -- too small to hold the app icon"; exit 1; }
-          echo "app icon present (Assets.car ${SIZE} bytes)"
+          if [ "$SIZE" -lt 200000 ]; then
+            echo "::error::Assets.car is only ${SIZE} bytes -- too small to hold the app icon"
+            exit 1
+          fi
+          echo "app icon present (${ICONS} AppIcon png, ${SIZE} byte Assets.car)"
 
-          plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw "$PLIST" | grep -qx true \
+          # xml1 rather than raw: raw is unpredictable for nested keys and arrays.
+          plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads xml1 -o - "$PLIST" | grep -q '<true/>' \
             || { echo "::error::ATS arbitrary loads not set -- the app cannot reach plain-HTTP LAN servers"; exit 1; }
-          plutil -extract UIBackgroundModes raw "$PLIST" | grep -qx audio \
+          plutil -extract UIBackgroundModes xml1 -o - "$PLIST" | grep -q '<string>audio</string>' \
             || { echo "::error::Background audio missing -- audiobook playback would stop on lock"; exit 1; }
           echo "ATS and background audio declared"
 
