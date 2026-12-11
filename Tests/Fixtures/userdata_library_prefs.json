@@ -1,0 +1,14 @@
+{
+  "libraryPrefs": {
+    "theme": "dark",
+    "accentColor": "#c6ed35",
+    "shelfPrefs": {
+      "continueReading": true,
+      "lastSeriesRead": true,
+      "recentlyAdded": true,
+      "myLibrary": false
+    },
+    "coverSize": 172,
+    "activeView": "home"
+  }
+}

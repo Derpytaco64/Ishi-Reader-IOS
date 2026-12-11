@@ -1,0 +1,50 @@
+{
+  "readingProgression": "rtl",
+  "bookmarks": [
+    {
+      "pageIndex": 4,
+      "title": "Sample Book 534",
+      "chapterNumber": null
+    },
+    {
+      "pageIndex": 5,
+      "title": "Sample Book 481",
+      "chapterNumber": 1
+    },
+    {
+      "pageIndex": 58,
+      "title": "Sample Book 867",
+      "chapterNumber": 2
+    },
+    {
+      "pageIndex": 84,
+      "title": "Sample Book 717",
+      "chapterNumber": 3
+    },
+    {
+      "pageIndex": 108,
+      "title": "Sample Book 660",
+      "chapterNumber": 4
+    },
+    {
+      "pageIndex": 128,
+      "title": "Sample Book 417",
+      "chapterNumber": 5
+    },
+    {
+      "pageIndex": 148,
+      "title": "Sample Book 508",
+      "chapterNumber": 6
+    },
+    {
+      "pageIndex": 168,
+      "title": "Sample Book 842",
+      "chapterNumber": 7
+    },
+    {
+      "pageIndex": 186,
+      "title": "Sample Book 196",
+      "chapterNumber": null
+    }
+  ]
+}

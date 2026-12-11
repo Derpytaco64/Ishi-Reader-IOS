@@ -1,0 +1,46 @@
+{
+  "days": [
+    {
+      "date": "2026-12-05",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    },
+    {
+      "date": "2026-12-06",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    },
+    {
+      "date": "2026-12-07",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    },
+    {
+      "date": "2026-12-08",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    },
+    {
+      "date": "2026-12-09",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    },
+    {
+      "date": "2026-12-10",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 34
+    },
+    {
+      "date": "2026-12-11",
+      "epubSeconds": 0,
+      "comicSeconds": 0,
+      "audiobookSeconds": 0
+    }
+  ]
+}

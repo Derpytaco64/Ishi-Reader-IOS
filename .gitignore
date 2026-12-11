@@ -21,3 +21,8 @@ xcuserdata/
 
 # Downloaded build artifacts -- IPAs come from CI, never from the repo.
 dist/
+
+# Raw API captures must never be committed -- they contain real user and library data.
+Tests/Fixtures/raw/
+capture/
+*.cookies.txt

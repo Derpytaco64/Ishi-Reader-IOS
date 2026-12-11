@@ -1,0 +1,15 @@
+{
+  "locator": {
+    "href": "sample-dbd424d9.m4b",
+    "type": "audio/mp4",
+    "title": "Sample Book 494",
+    "locations": {
+      "fragments": [
+        "t=0"
+      ],
+      "progression": 0,
+      "totalProgression": 0,
+      "position": 1
+    }
+  }
+}

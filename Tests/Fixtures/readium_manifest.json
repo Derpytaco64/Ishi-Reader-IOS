@@ -1,0 +1,180 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "height": 2400,
+      "href": "sample-b5aabcce.jpeg",
+      "rel": "cover",
+      "type": "image/jpeg",
+      "width": 2400
+    },
+    {
+      "href": "https://readium.example.test/webpub/48d3145b09a3e466e77d2aa7.json",
+      "rel": "self",
+      "type": "application/audiobook+json"
+    }
+  ],
+  "metadata": {
+    "@type": "https://readium.example.test/Audiobook",
+    "author": "Sample Author 18",
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/audiobook",
+    "description": "Synthetic description retained only to preserve the field's type.",
+    "duration": 41295.366,
+    "https://github.com/readium/go-toolkit#version": "v0.15.1",
+    "subject": [
+      "Sample Subject 1"
+    ],
+    "title": "Sample Book 987"
+  },
+  "readingOrder": [
+    {
+      "bitrate": 127.1,
+      "duration": 41295.366,
+      "href": "sample-dbd424d9.m4b",
+      "title": "Sample Book 494",
+      "type": "audio/mp4"
+    }
+  ],
+  "toc": [
+    {
+      "href": "sample-dbd424d9.m4b",
+      "title": "Sample Book 771",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-1167622d.641",
+      "title": "Sample Book 671",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-d01626ad.374",
+      "title": "Sample Book 894",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-1c6b8c34.115",
+      "title": "Sample Book 395",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-e6459e14.428",
+      "title": "Sample Book 774",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-f40af476.991",
+      "title": "Sample Book 224",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-9ba17955.792",
+      "title": "Sample Book 845",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-92eb9c8c.392",
+      "title": "Sample Book 146",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-afda094e.97",
+      "title": "Sample Book 840",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-910bd3b7.595",
+      "title": "Sample Book 946",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-40992448.167",
+      "title": "Sample Book 788",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-7a6ccff8.811",
+      "title": "Sample Book 472",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-d83e805a.588",
+      "title": "Sample Book 509",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-4df6db03.417",
+      "title": "Sample Book 519",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-cf2c31f6.312",
+      "title": "Sample Book 807",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-17fbfd59.609",
+      "title": "Sample Book 221",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-9f999ed4.794",
+      "title": "Sample Book 300",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-85e80e62.132",
+      "title": "Sample Book 357",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-4e36211b.229",
+      "title": "Sample Book 743",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-207af44c.412",
+      "title": "Sample Book 703",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-82145ba2.014",
+      "title": "Sample Book 146",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-d484534c.7",
+      "title": "Sample Book 128",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-dd7f2fdd.135",
+      "title": "Sample Book 751",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-6ce888d6.618",
+      "title": "Sample Book 986",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-486436bd.586",
+      "title": "Sample Book 165",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-a7fdfa1f.279",
+      "title": "Sample Book 851",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-3dd03260.7",
+      "title": "Sample Book 826",
+      "type": "audio/mp4"
+    },
+    {
+      "href": "sample-0b61c8ef.813",
+      "title": "Sample Book 189",
+      "type": "audio/mp4"
+    }
+  ]
+}

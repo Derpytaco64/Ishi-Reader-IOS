@@ -1,0 +1,159 @@
+{
+  "books": [
+    {
+      "title": "Sample Book 814",
+      "subtitle": null,
+      "author": "Sample Author 23",
+      "narrators": [],
+      "cover": "/api/covers/27b19677e69ace1c.jpg",
+      "url": "/read/manifest/https%3A%2F%2Freadium.example.test%2Fwebpub%2Fca0ea842dd3bc7c28d971bc5%2Fmanifest.json",
+      "isAudiobook": false,
+      "addedAt": 1792043090364.5405,
+      "lastReadAt": null,
+      "series": null,
+      "description": "Synthetic description retained only to preserve the field's type.",
+      "publisher": "Sample Publisher 8",
+      "published": "2022-07-11T05:00:00Z",
+      "modified": "2026-08-29T04:53:01Z",
+      "language": "American English",
+      "tags": [
+        "tag-1",
+        "tag-2",
+        "tag-3",
+        "tag-4",
+        "tag-5",
+        "tag-6",
+        "tag-7",
+        "tag-8",
+        "tag-9"
+      ],
+      "isbn": "978169193438",
+      "asin": null,
+      "calibreId": "866",
+      "uuid": "04a2fb38-caa1-4924-8aa6-65e870a2b1a5",
+      "fileSize": "12.4 MiB",
+      "duration": null
+    },
+    {
+      "title": "Sample Book 173",
+      "subtitle": null,
+      "author": "Sample Author 18",
+      "narrators": [
+        "Test User 3"
+      ],
+      "cover": "/api/covers/7f735a0ba481f36d.jpg",
+      "url": "/read/manifest/https%3A%2F%2Freadium.example.test%2Fwebpub%2Fd4f77f3dced83bbcd46a80bf%2Fmanifest.json",
+      "rendition": "Audiobook",
+      "isAudiobook": true,
+      "addedAt": 1792042845767.5596,
+      "lastReadAt": null,
+      "series": {
+        "name": "Sample Series 6",
+        "position": 8
+      },
+      "description": "Synthetic description retained only to preserve the field's type.",
+      "publisher": "Sample Publisher 9",
+      "published": "2026",
+      "modified": null,
+      "language": null,
+      "tags": [
+        "tag-1"
+      ],
+      "isbn": null,
+      "asin": null,
+      "calibreId": null,
+      "uuid": null,
+      "fileSize": "1.1 GiB",
+      "duration": 73606.424
+    },
+    {
+      "title": "Sample Book 212",
+      "subtitle": null,
+      "author": "Sample Author 26",
+      "narrators": [],
+      "cover": "/api/covers/c6e76da222ab8a0b.jpg",
+      "url": "/read/manifest/https%3A%2F%2Freadium.example.test%2Fwebpub%2F79260d95dc4acf8de03b84e4%2Fmanifest.json",
+      "rendition": "Comic",
+      "isAudiobook": false,
+      "addedAt": 1792043152647.5356,
+      "lastReadAt": null,
+      "series": {
+        "name": "Sample Series 16",
+        "position": 1
+      },
+      "description": "Synthetic description retained only to preserve the field's type.",
+      "publisher": "Sample Publisher 5",
+      "published": null,
+      "modified": null,
+      "language": "en",
+      "tags": [
+        "tag-1",
+        "tag-2",
+        "tag-3",
+        "tag-4"
+      ],
+      "isbn": null,
+      "asin": null,
+      "calibreId": null,
+      "uuid": null,
+      "fileSize": "183.8 MiB",
+      "duration": null
+    },
+    {
+      "title": "Sample Book 987",
+      "subtitle": null,
+      "author": "Sample Author 18",
+      "narrators": [
+        "Test User 3"
+      ],
+      "cover": "/api/covers/29f9c9eb0acfea74.jpg",
+      "url": "/read/manifest/https%3A%2F%2Freadium.example.test%2Fwebpub%2Fb8c064b97e78469b0a15071a%2Fmanifest.json",
+      "rendition": "Audiobook",
+      "isAudiobook": true,
+      "addedAt": 1792042852409.559,
+      "lastReadAt": 1796919022457.7812,
+      "series": {
+        "name": "Sample Series 6",
+        "position": 2
+      },
+      "description": "Synthetic description retained only to preserve the field's type.",
+      "publisher": "Sample Publisher 9",
+      "published": "2021",
+      "modified": null,
+      "language": null,
+      "tags": [
+        "tag-1"
+      ],
+      "isbn": null,
+      "asin": null,
+      "calibreId": null,
+      "uuid": null,
+      "fileSize": "625.7 MiB",
+      "duration": 41295.366
+    },
+    {
+      "title": "Sample Book 205",
+      "subtitle": null,
+      "author": "Sample Author 8",
+      "narrators": [],
+      "cover": "/api/covers/3f03e7b484ad9a1c.jpg",
+      "url": "/read/manifest/https%3A%2F%2Freadium.example.test%2Fwebpub%2Fa886b25d9536d51d2b15400b%2Fmanifest.json",
+      "isAudiobook": false,
+      "addedAt": 1792043091547.5403,
+      "lastReadAt": null,
+      "series": null,
+      "description": null,
+      "publisher": null,
+      "published": "2023-03-29T08:21:05Z",
+      "modified": null,
+      "language": "English",
+      "tags": [],
+      "isbn": null,
+      "asin": null,
+      "calibreId": null,
+      "uuid": null,
+      "fileSize": "112.5 MiB",
+      "duration": null
+    }
+  ]
+}

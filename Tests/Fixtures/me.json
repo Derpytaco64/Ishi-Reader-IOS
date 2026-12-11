@@ -1,0 +1,12 @@
+{
+  "user": {
+    "id": "56fbb151-7835-4e87-89ef-c0fd4029c5de",
+    "username": "user842",
+    "name": "Test User 17",
+    "isAdmin": false,
+    "avatarUrl": "/api/users/76728620da89/avatar?v=1",
+    "needsPasswordSetup": false,
+    "anilistConnected": false,
+    "anilistScoreFormat": null
+  }
+}
