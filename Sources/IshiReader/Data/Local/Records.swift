@@ -23,6 +23,42 @@ public let singletonRowID = 0
 extension AnnotationKind: DatabaseValueConvertible {}
 extension AnnotationOp: DatabaseValueConvertible {}
 
+/// Stored as JSON text in a TEXT column, explicitly.
+///
+/// GRDB's automatic JSON encoding does not reach this type. It kicks in when a `Decodable`
+/// property asks its decoder for a *keyed or unkeyed* container -- a struct or an array -- and
+/// `JSONValue.init(from:)` asks for a single-value container instead, because a JSON value can be
+/// a bare string or number as easily as an object. GRDB then hands it the raw column value, and
+/// since the first thing that initialiser tries is `decode(Bool.self)`, a stored locator came
+/// back as `.bool(false)`: the position silently reset to the start of the book on every launch.
+///
+/// Nothing failed. The write succeeded, the read succeeded, and the value was wrong. CI caught it
+/// only because the round-trip test compared the whole locator rather than checking it was
+/// non-nil -- which is the Phase 0 lesson showing up again in a new place.
+///
+/// Note that `[JSONValue]` and `[String: JSONValue]` properties were fine all along and still go
+/// through GRDB's JSON path: the array and dictionary ask for containers, and the elements inside
+/// are then decoded by a real `JSONDecoder`.
+extension JSONValue: DatabaseValueConvertible {
+    public var databaseValue: DatabaseValue {
+        do {
+            return String(decoding: try IshiJSON.encode(self), as: UTF8.self).databaseValue
+        } catch {
+            // Only reachable for a non-finite Double, which JSON cannot represent and so can
+            // never have been decoded from the wire -- it would have to be constructed in code.
+            // Logged rather than swallowed, because the alternative to a loud complaint here is a
+            // silently empty locator.
+            Log.database.error("JSONValue could not be serialised for storage: \(String(describing: error), privacy: .public)")
+            return .null
+        }
+    }
+
+    public static func fromDatabaseValue(_ dbValue: DatabaseValue) -> JSONValue? {
+        guard let text = String.fromDatabaseValue(dbValue) else { return nil }
+        return try? IshiJSON.decode(JSONValue.self, from: Data(text.utf8))
+    }
+}
+
 // MARK: - Reading position
 
 public struct PositionRecord: Codable, FetchableRecord, PersistableRecord, Hashable, Sendable {

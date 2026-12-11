@@ -118,6 +118,85 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(fetched.updatedAtMillis, 1_765_000_000_000)
     }
 
+    /// A bare `JSONValue` column holds JSON text, and the value that comes back is the value that
+    /// went in.
+    ///
+    /// Worth its own test because the first attempt looked like it worked. GRDB's automatic JSON
+    /// encoding only applies to properties that ask their decoder for a keyed or unkeyed
+    /// container; `JSONValue` asks for a single value, so GRDB handed it the raw column and
+    /// `init(from:)` -- which tries `Bool` first -- turned a whole locator into `false`. The write
+    /// and the read both succeeded. Nothing warned.
+    func testBareJSONValueColumnsHoldJSONText() throws {
+        let locator: JSONValue = [
+            "href": "chapter-3.xhtml",
+            "locations": ["position": 42, "totalProgression": 0.1187],
+        ]
+        try db.writer.write {
+            try PositionRecord.saving(manifestUrl: "m", locator: locator, pendingSync: false)
+                .insert($0)
+        }
+
+        let raw = try db.writer.read { database in
+            try String.fetchOne(database, sql: "SELECT locator FROM positions")
+        }
+        let text = try XCTUnwrap(raw)
+        XCTAssertTrue(text.hasPrefix("{"), "the column must hold JSON text, got: \(text)")
+        XCTAssertTrue(text.contains("\"href\""))
+        XCTAssertEqual(
+            try IshiJSON.decode(JSONValue.self, from: Data(text.utf8)),
+            locator,
+            "the stored text must parse back to exactly what was stored"
+        )
+
+        let loaded = try db.writer.read { try PositionRecord.fetchOne($0, key: "m") }
+        XCTAssertEqual(try XCTUnwrap(loaded).locator, locator)
+    }
+
+    /// Every JSON case, not just objects: a locator is usually an object but `JSONValue` is also
+    /// what the opaque annotation items and prefs blobs are made of, and the single-value-container
+    /// bug above would have hit a bare string or number just as hard.
+    func testEveryJSONValueCaseRoundTripsThroughAColumn() throws {
+        let cases: [JSONValue] = [
+            .null,
+            .bool(true),
+            .bool(false),
+            .int(0),
+            .int(-42),
+            .double(1765000222000.789),
+            .string(""),
+            .string("a string that is not JSON"),
+            .array([]),
+            .array([1, "two", 3.5, true, nil]),
+            .object([:]),
+            .object(["nested": ["deep": [1, 2]]]),
+        ]
+        for (index, value) in cases.enumerated() {
+            let key = "case-\(index)"
+            try db.writer.write {
+                try PositionRecord(manifestUrl: key, locator: value, pendingSync: false).insert($0)
+            }
+            let loaded = try db.writer.read { try PositionRecord.fetchOne($0, key: key) }
+            XCTAssertEqual(try XCTUnwrap(loaded).locator, value, "case \(index) did not survive")
+        }
+    }
+
+    /// An outbox upsert row carries the item itself, so the non-nil side of a `JSONValue?` column
+    /// needs the same guarantee -- only the nil side was covered before.
+    func testOptionalJSONValueColumnsRoundTripBothWays() throws {
+        let item: JSONValue = ["id": "h1", "color": "yellow", "createdAt": 1765000000000.123]
+        try db.writer.write {
+            try AnnotationOutboxRecord(
+                kind: .highlight,
+                manifestUrl: "m",
+                itemId: "h1",
+                opType: .upsert,
+                item: item
+            ).insert($0)
+        }
+        let loaded = try db.writer.read { try AnnotationOutboxRecord.fetchAll($0) }
+        XCTAssertEqual(try XCTUnwrap(loaded.first).item, item)
+    }
+
     /// `progression` exists so a progress dial can be drawn without reparsing the locator. It is
     /// only ever correct if it is derived at write time, which is what `saving` is for.
     func testProgressionIsDerivedFromTheLocator() throws {
