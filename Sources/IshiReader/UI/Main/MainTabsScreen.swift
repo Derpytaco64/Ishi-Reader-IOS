@@ -51,6 +51,10 @@ public struct MainTabsScreen: View {
     @State private var settingsModel: SettingsViewModel
 
     @State private var selectedTab: MainTab = .home
+    /// A navigation stack per tab, so a book opened from Home and a book opened from a shelf each
+    /// pop back where they came from. Held here rather than inside each tab so that jumping to a
+    /// series can clear the stack it is leaving.
+    @State private var paths: [MainTab: [Book]] = [:]
     @State private var isShowingSettings = false
     @State private var user: PublicUser?
     @State private var avatarURL: URL?
@@ -92,6 +96,10 @@ public struct MainTabsScreen: View {
 
     private var settings: AppSettings { settingsModel.settings }
 
+    private func path(for tab: MainTab) -> Binding<[Book]> {
+        Binding(get: { paths[tab] ?? [] }, set: { paths[tab] = $0 })
+    }
+
     public var body: some View {
         TabView(selection: $selectedTab) {
             ForEach(MainTab.allCases) { tab in
@@ -99,10 +107,17 @@ public struct MainTabsScreen: View {
                     environment: environment,
                     user: user,
                     avatarURL: avatarURL,
+                    path: path(for: tab),
                     onOpenSettings: { isShowingSettings = true },
-                    onOpenSeries: openSeries
-                ) { select in
-                    screen(for: tab, onSelect: select)
+                    onOpenSeries: { book in
+                        // Clear the stack being left behind: the detail screen it was pushed onto
+                        // is about to be replaced by a different tab, and leaving it there means
+                        // coming back later to a book the user has moved on from.
+                        paths[tab] = []
+                        openSeries(book)
+                    }
+                ) {
+                    screen(for: tab, onSelect: { paths[tab, default: []].append($0) })
                 }
                 .tabItem { Label(tab.title, systemImage: tab.systemImage) }
                 .tag(tab)
@@ -171,17 +186,14 @@ private struct TabStack<Content: View>: View {
     let environment: AppEnvironment
     let user: PublicUser?
     let avatarURL: URL?
+    @Binding var path: [Book]
     let onOpenSettings: () -> Void
     let onOpenSeries: (Book) -> Void
-    /// Handed the push closure rather than a finished view, because the thing a screen does with
-    /// a tapped book is append to *this* stack -- which only exists in here.
-    @ViewBuilder let content: (@escaping (Book) -> Void) -> Content
-
-    @State private var path: [Book] = []
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         NavigationStack(path: $path) {
-            content { book in path.append(book) }
+            content()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: onOpenSettings) {
@@ -197,13 +209,7 @@ private struct TabStack<Content: View>: View {
                             positions: environment.positions,
                             api: environment.api
                         ),
-                        onOpenSeries: book.series == nil ? nil : { book in
-                            // Pop back to the tab's root first: the detail screen is about to be
-                            // replaced by a different tab, and leaving it on this stack means
-                            // coming back to a book the user has moved on from.
-                            path.removeAll()
-                            onOpenSeries(book)
-                        }
+                        onOpenSeries: book.series == nil ? nil : onOpenSeries
                     )
                 }
         }
