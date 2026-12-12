@@ -162,8 +162,14 @@ public struct MainTabsScreen: View {
         serverURL = environment.preferences.serverURL
         await settingsModel.reload()
 
-        let current = try? await environment.auth.fetchCurrentUser()
-        user = current?.user ?? (try? await environment.auth.cachedUser())
+        // Written out rather than as `current?.user ?? (try? await ...)`: the right-hand side of
+        // `??` is a non-async autoclosure, so an await there does not compile. The same trap as
+        // XCTAssert's arguments, and worth naming twice.
+        if let current = try? await environment.auth.fetchCurrentUser() {
+            user = current.user
+        } else {
+            user = try? await environment.auth.cachedUser()
+        }
         if let path = user?.avatarUrl, !path.isEmpty {
             avatarURL = await environment.api.absoluteURL(forServerPath: path)
         }
