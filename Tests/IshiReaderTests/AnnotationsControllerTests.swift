@@ -227,6 +227,10 @@ final class AnnotationsControllerTests: XCTestCase {
     // MARK: - The flash
 
     func testTheFlashBlinksInItsOwnGroupAndClearsUp() async throws {
+        // Cleared first: attaching to the navigator already pushed all three real groups, so
+        // "the flash touched nothing else" is a claim about what happens from here on.
+        navigator.applied.removeAll()
+
         controller.flashLocator(locator())
         await controller.flashTask?.value
 
