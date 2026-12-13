@@ -296,7 +296,7 @@ fixed set of accent swatches rather than the colour wheel (Phase 8) — the swat
 
 ---
 
-## Phase 3 progress (EPUB reader)
+## Phase 3 outcome (EPUB reader)
 
 The largest phase, taken in slices small enough that a CI failure names its own cause.
 
@@ -690,6 +690,66 @@ non-deterministic, and the state lasts only as long as one SQLite read: `loading
 only between `markLoading()` and the sweeper's first progress report. A flaky harness is a worse
 trade than a faint sub-second spinner.
 
+## Phase 4 progress (annotations)
+
+| Slice | What it covers | State |
+|---|---|---|
+| 4a | The local-first store for one id-keyed list, and the repository over it | done |
+| 4b | The palette, and the controller that keeps the page decorated | |
+| 4c | The selection menu, and the colour popover it opens | |
+| 4d | The annotations panel: rows, filter, book-order sort, jump + flash | |
+| 4e | The note editor | |
+| 4f | Book detail's own annotations section, and the Markdown export | |
+
+**Phase 1 already built the hard half of the data layer.** `AnnotationModels.swift` has all three
+item shapes with their `locator` left as an opaque `JSONValue`, `IshiAPI` has the nine routes, and
+`IshiDatabase` has both `annotation_cache` and `annotation_outbox`. Nothing in 4a is a new
+decision; it is the wiring those three were written for.
+
+**What Phase 5 keeps.** The store below is local-first and pushes opportunistically, so an
+annotation made offline is never lost -- but the *retry* is Phase 5's: Android's
+`AnnotationsSyncWorker` drains the outbox on a WorkManager job, and the iOS equivalent is a
+`BGTaskScheduler` drain that belongs with the rest of the offline work. Until then a queued write
+is retried the next time the panel is opened for that book, which is the same mechanism Phase 2's
+positions use and is honest about what it does not do.
+
+### Things worth recording
+
+**60. "Notes with Markdown rendering" was wrong in this plan's own phase table.** Android never
+renders a note's Markdown. `AnnotationRows.kt` draws `row.noteText` in a plain `Text`, and
+`NoteEditorDialog` shows an `OutlinedTextField` or a plain `Text`; the only place Markdown means
+anything is `buildAnnotationsMarkdown`, which builds the *export* document. So Markdown is a
+storage and export convention that neither client parses. SwiftUI would render it for free --
+`Text(.init(note.text))` treats its string as Markdown -- and that is exactly the kind of free
+improvement that makes the two clients disagree about what one note looks like: a note reading
+`*hello*` would show asterisks on Android and italics here. Parity wins; notes are drawn as plain
+text, and the table row above says so.
+
+**61. The decoration API diffs against the last list on this side too, so Android's force-clear
+trick ports unchanged.** `apply(decorations:in:)` is documented as "declare the current state" and
+is implemented through `DiffableDecoration.changesByHREF(from:)`, a DifferenceKit `StagedChangeset`
+against the group's previous list -- the Swift counterpart of the Kotlin `changesByHref` that
+`AnnotationsController` has a comment about. So re-submitting an identical list is silently a
+no-op, and a re-push after a chapter load has to clear the group first to turn the second call
+into a genuine list of insertions. Verified against the 3.11.1 tag's own sources, not from memory.
+
+**62. There is no action mode here; the selection menu is the system edit menu.** Android
+replaced the web view's action mode wholesale with `AnnotationSelectionActionModeCallback`, which
+is why it had to add its own "Copy" item back -- the custom callback suppressed the stock one. The
+toolkit's iOS hook is different in kind: `EditingAction(title:action:)` *adds* an item to the
+native menu and dispatches it through the responder chain, so Copy, Look Up, Share and Translate
+stay exactly as iOS draws them and only Highlight, Note and Bookmark are ours. They land first in
+the menu, `EditingActionsController.buildMenu` inserting them `atStartOfMenu: .standardEdit`.
+`ReaderHostController` was added in 3c for precisely this: a custom action's selector has to be
+found on a responder *wrapping* the navigator.
+
+**63. The panel sorts in book order, not by when things were made.** `buildRows` sorts on
+`locations.position`, then `totalProgression`, then `progression` -- so the list reads as a
+walk through the book, and the toggle reverses that rather than switching to newest-first.
+Timestamps are shown per row but never sorted on. The export is the opposite and deliberately so:
+`buildAnnotationsMarkdown` sorts by `createdAt`, oldest first, because a document of one's own
+notes is a record of writing them.
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android
@@ -889,8 +949,8 @@ rather than a long dark period.
 | **0** | **Pipeline proof** | New public repo, `project.yml`, three workflows, hello-world IPA **installed on-device via SideStore**. Stop here until it works. |
 | 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, cookie-backed session, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. **See Phase 1 outcome.** |
 | 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, Home's four derived shelves, book detail, series view, shelves with emoji icons, settings. Reading position's conflict rule came early, because Home needs it. **See Phase 2 outcome.** |
-| 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. |
-| 4 | Annotations | Highlights with colour picker, bookmarks, notes with Markdown rendering, annotations panel with jump + flash animation, selection menu. |
+| 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. **See Phase 3 outcome.** |
+| 4 | Annotations | Highlights with colour picker, bookmarks, notes (stored and exported as Markdown, drawn as plain text — see finding 60), annotations panel with jump + flash animation, selection menu. **See Phase 4 progress.** |
 | 5 | Offline + sync | Book downloads, per-book status rings, delete-local, full offline entry, outbox + reconcilers, foreground/BGTask drain, migration tooling. |
 | 6 | Audiobooks | AVPlayer engine, lock-screen/Control Center transport, chapter-aware scrub bar with ticks, chapter list, listening-session tracking, square cover handling. |
 | 7 | Comics / CBZ | Readium fixed-layout/image navigator, `ComicInfo.xml` reading-progression + RTL, pinch-zoom and double-tap. **Risk:** Android needed a patched navigator fork for this; iOS will have its own distinct bugs. |
