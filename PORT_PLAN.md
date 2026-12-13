@@ -221,6 +221,28 @@ whatever order the per-book checks finished in. An adopted row keeps this device
 or 0 when it has none, and Home falls back to the server's `lastReadAt`. The symptom that found it
 was a dismissal being stored at the wall clock rather than at the time the book was read.
 
+**12. `check` was not compiling the screenshot target, and `snapshot` is off the push trigger.**
+So a screenshot file that did not compile stayed green on every push and only surfaced when
+someone went looking for screenshots -- which is exactly when the artifact is wanted and a round
+trip costs the most. `check` now runs `build-for-testing` on the snapshot scheme, sharing the
+default DerivedData with the test run so it is that bundle's own compile and little else. The
+error it would have caught: a *default argument* is evaluated in a nonisolated context however
+`@MainActor` the function holding it is, so `user: PublicUser? = LoginViewModel.previewUsers.first`
+does not compile. The preview fixtures are now `nonisolated` -- they are immutable value data with
+no reason to be actor-bound.
+
+**13. The only Release-configuration step in the repo asserted a key the toolchain does not
+write.** `release` checked `CFBundleIconName` on the premise that Xcode writes it in Release and
+not in Debug. It writes it in neither: this project supplies an *explicit* Info.plist, and the key
+is only injected into a generated one. Three green IPAs had shipped without it, rendering their
+icon from the loose `AppIcon*.png` actool emplaces. `project.yml` now declares
+`CFBundleIconName: AppIcon` itself, which is what iOS 17 uses to find the icon inside `Assets.car`
+-- and because that makes the key present whether or not the catalog compiled to anything, the
+assertion that actually proves an icon exists (the emplaced PNGs and the catalog's size) moved
+into `Tools/verify-bundle.sh`, which `check` and `release` now both run over their own bundle. An
+invariant only one of them enforces is an invariant that stops holding in the artifact people
+install.
+
 ### Platform divergences accepted this phase
 
 | Android | iOS | Why |

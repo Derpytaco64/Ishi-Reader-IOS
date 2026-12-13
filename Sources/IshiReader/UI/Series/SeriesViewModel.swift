@@ -243,7 +243,7 @@ public extension SeriesViewModel {
 
     /// Three series' worth of volumes: one long ebook series, a short one, and an audiobook
     /// series sharing a name with the ebook one so the format split is visible.
-    static var previewBooks: [Book] {
+    nonisolated static var previewBooks: [Book] {
         func volume(_ series: String, _ position: Double, audiobook: Bool = false, comic: Bool = false) -> Book {
             Book(
                 title: "\(series) \(Int(position))",

@@ -166,7 +166,7 @@ public extension LibraryViewModel {
 
     /// A spread wide enough to exercise the grid: portrait and square covers, a long title, a
     /// series, and tags for search to match on.
-    static var previewBooks: [Book] {
+    nonisolated static var previewBooks: [Book] {
         [
             Book(
                 title: "Sample Book 814",

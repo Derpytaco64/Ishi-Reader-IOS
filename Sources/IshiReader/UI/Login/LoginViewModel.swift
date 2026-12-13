@@ -303,7 +303,13 @@ public extension LoginViewModel {
     }
 
     /// Five accounts with no avatars, matching what a small self-hosted instance looks like.
-    static var previewUsers: [PublicUser] {
+    ///
+    /// `nonisolated` because a *default argument* is evaluated in a nonisolated context, however
+    /// `@MainActor` the function holding it is -- so a screenshot helper written as
+    /// `user: PublicUser? = LoginViewModel.previewUsers.first` fails to compile without it. These
+    /// fixtures are immutable value data with no reason to be actor-bound; the same applies to
+    /// `previewBooks` and `previewShelves`.
+    nonisolated static var previewUsers: [PublicUser] {
         ["Guest", "Test User 17", "Test User 6", "Test User 24", "Test User 10"]
             .enumerated()
             .map { index, name in

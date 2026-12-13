@@ -285,7 +285,7 @@ public extension ShelvesViewModel {
         return model
     }
 
-    static var previewShelves: [CustomShelf] {
+    nonisolated static var previewShelves: [CustomShelf] {
         let books = LibraryViewModel.previewBooks
         return [
             CustomShelf(

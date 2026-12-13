@@ -62,43 +62,11 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             | tee build/logs/build.log | xcbeautify
 
-      # Packaging invariants, checked against the real device artifact. These live here rather than
-      # in a unit test because they are properties of the built bundle, not app logic -- and
-      # because a malformed asset catalog does not fail the build: actool emits no icon, no
-      # warning, and the app ships blank. That shipped once already.
-      #
-      # Note the invariants chosen. CFBundleIconName is NOT one of them: Xcode writes it in Release
-      # but not in Debug, so asserting it here fails on a perfectly good build. The loose AppIcon
-      # PNGs and the Assets.car size appear in both configurations and are absent when the icon is
-      # genuinely missing, which is exactly the distinction worth guarding.
+      # Packaging invariants, checked against the real device artifact -- see
+      # Tools/verify-bundle.sh for what is asserted and why. `release` runs the same script over
+      # the Release bundle it is about to ship.
       - name: Verify packaging invariants
-        run: |
-          set -euo pipefail
-          APP="build/dd/Build/Products/Debug-iphoneos/IshiReader.app"
-          PLIST="$APP/Info.plist"
-          test -f "$PLIST" || { echo "::error::No Info.plist at $PLIST"; exit 1; }
-
-          ICONS=$(find "$APP" -maxdepth 1 -name 'AppIcon*.png' | wc -l | tr -d ' ')
-          if [ "$ICONS" -eq 0 ]; then
-            echo '::error::No AppIcon*.png in the bundle -- actool produced no app icon. The 1024 entry in AppIcon.appiconset/Contents.json needs "size": "1024x1024".'
-            exit 1
-          fi
-
-          # A catalog carrying the 1024x1024 icon is ~1.1MB; without it, ~18KB. The threshold only
-          # has to tell those two apart.
-          SIZE=$(stat -f%z "$APP/Assets.car")
-          if [ "$SIZE" -lt 200000 ]; then
-            echo "::error::Assets.car is only ${SIZE} bytes -- too small to hold the app icon"
-            exit 1
-          fi
-          echo "app icon present (${ICONS} AppIcon png, ${SIZE} byte Assets.car)"
-
-          # xml1 rather than raw: raw is unpredictable for nested keys and arrays.
-          plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads xml1 -o - "$PLIST" | grep -q '<true/>' \
-            || { echo "::error::ATS arbitrary loads not set -- the app cannot reach plain-HTTP LAN servers"; exit 1; }
-          plutil -extract UIBackgroundModes xml1 -o - "$PLIST" | grep -q '<string>audio</string>' \
-            || { echo "::error::Background audio missing -- audiobook playback would stop on lock"; exit 1; }
-          echo "ATS and background audio declared"
+        run: Tools/verify-bundle.sh build/dd/Build/Products/Debug-iphoneos/IshiReader.app
 
       # Hardcoding a simulator name breaks whenever the runner image bumps Xcode, so resolve
       # whatever iPhone this image actually has.
@@ -133,6 +101,24 @@ jobs:
             -clonedSourcePackagesDirPath .spm-cache \
             -resultBundlePath build/check.xcresult \
             | tee build/logs/test.log | xcbeautify
+
+      # Compiled but not run: the screenshot target is built by `snapshot`, which is slower and
+      # deliberately off the push trigger -- so until this step existed, a snapshot file that did
+      # not compile stayed green here and only surfaced when someone went looking for screenshots.
+      # No -derivedDataPath on purpose, unlike the device build above: this shares the default
+      # DerivedData with the test run, which has just built the app for this same simulator, so
+      # `build-for-testing` is the screenshot bundle's own compile and little else.
+      - name: Compile the screenshot target
+        run: |
+          set -o pipefail
+          mkdir -p build/logs
+          xcodebuild build-for-testing \
+            -project IshiReader.xcodeproj \
+            -scheme IshiReaderSnapshots \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath .spm-cache \
+            | tee build/logs/snapshot-build.log | xcbeautify
 
       # The .xcresult carries the full failure detail that the piped log summarises away. With no
       # local toolchain this is the closest thing available to a debugger session. The raw logs are

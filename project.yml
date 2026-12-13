@@ -63,6 +63,10 @@ targets:
       path: Sources/IshiReader/Info.plist
       properties:
         CFBundleDisplayName: Ishi Reader
+        # Declared here because this toolchain does not inject it into an *explicit* Info.plist,
+        # only a generated one -- iOS looks the home-screen icon up in Assets.car by this name, so
+        # the catalog's icon set has to keep matching ASSETCATALOG_COMPILER_APPICON_NAME above.
+        CFBundleIconName: AppIcon
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Present-but-empty dictionary is what makes the app render full-screen instead of being
