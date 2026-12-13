@@ -132,7 +132,7 @@ struct SettingsList: View {
     }
 
     private var accent: some View {
-        Section("Accent colour") {
+        Section("Accent color") {
             // The app's own gold is offered as "Default" rather than as another swatch, because
             // it is stored as the *absence* of a choice -- a null `accentColor`, which is what
             // lets the server change the default later.

@@ -168,17 +168,25 @@ struct ReaderPositionBar: View {
     @ViewBuilder
     private var indicator: some View {
         if let loadingProgress = footer.loadingProgress {
-            Circle()
-                .trim(from: 0, to: min(max(loadingProgress, 0.02), 1))
-                .stroke(
-                    colors.foreground,
-                    style: StrokeStyle(lineWidth: 2, lineCap: .round)
-                )
-                // From the top rather than from three o'clock, which is where a trim starts.
-                .rotationEffect(.degrees(-90))
-                .frame(width: 13, height: 13)
-                .accessibilityLabel("Counting pages")
-                .accessibilityValue("\(Int((loadingProgress * 100).rounded())) percent")
+            ZStack {
+                // The track. Without it the filled arc is a bare stroke floating beside the text
+                // and reads as a stray bracket rather than as a ring three-fifths full -- there
+                // is nothing on screen to say how much of a whole it is.
+                Circle()
+                    .stroke(colors.foreground.opacity(0.25), lineWidth: 2)
+
+                Circle()
+                    .trim(from: 0, to: min(max(loadingProgress, 0.02), 1))
+                    .stroke(
+                        colors.foreground,
+                        style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                    )
+                    // From the top rather than from three o'clock, where a trim starts.
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 13, height: 13)
+            .accessibilityLabel("Counting pages")
+            .accessibilityValue("\(Int((loadingProgress * 100).rounded())) percent")
         } else {
             ProgressView()
                 .progressViewStyle(.circular)

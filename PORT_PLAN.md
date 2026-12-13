@@ -626,18 +626,39 @@ the app rather than by slowing it down -- which for a reader means losing their 
 the two things Android has no need of: the sweep is dismantled when the app leaves the foreground,
 and again on a memory warning.
 
-**55. The reader's chrome had been ignoring the safe area since 3c, and only the footer made it
-visible.** `ReaderContent` was a `ZStack` of three things, two of which called `ignoresSafeArea()`.
-A sibling that ignores the safe area consumes it for the whole stack, so the chrome was laid out
-edge to edge -- the back button and the book's title sat under the Dynamic Island. Nothing caught
-it for five slices because the screenshots had no safe area at all until 3e (finding 38), and the
-screens reviewed after that fix were sheets, which get their insets from a `NavigationStack`. The
-first capture with anything at the *bottom* of the reader made it unmissable: the position footer
-and the scrub bar were under the home indicator. The fix is structural -- the chrome is the layout
-root and the page is a `background` behind it, because a background never changes the layout of
-what it is behind, so the page can go full-bleed while the chrome keeps its insets.
+**55. The harness pinned every screen to the full device size, which is the same thing as telling
+it to ignore the safe area.** Every root was wrapped in `.frame(width:height:)`, so content filled
+the window edge to edge and `additionalSafeAreaInsets` reached it only as an environment value. A
+`NavigationStack` reads that and insets its own bar, which is why every sheet looked right and
+nothing seemed wrong for five slices; an ordinary `VStack` does not, so the reader's chrome was
+drawn under the Dynamic Island in every capture since the insets were added in 3e, and the
+position footer under the home indicator in every capture that had one. The hosting controller now
+sizes the root to its own safe area, as a device does.
 
-**56. No screenshot had ever been drawn with the app's accent colour.** The app tints its whole
+**I diagnosed this wrongly the first time, and the wrong fix is still in the tree.** Seeing the
+chrome flush to the frame, I blamed `ReaderContent`: a `ZStack` whose siblings called
+`ignoresSafeArea()`, which I reasoned must be consuming the safe area for the whole stack. I
+restructured it so the page is a `background` behind the chrome and committed that as a fix
+(`1c071ab`). It changed the render by not one pixel, because there was nothing wrong with it.
+Four probe screens -- a plain `VStack`, the background form, the sibling form, and the explicit
+form -- then put the question beyond argument: the first three land on exactly 59pt and 818pt and
+are identical to the point. `ignoresSafeArea` never leaked out of either structure. The
+restructure stays, because a background genuinely cannot alter the layout of what it is behind
+where a sibling could, but it is a tidy-up and not a fix, and the commit that called it one was
+wrong.
+
+**The plausible-looking wrong fix is `safeAreaPadding()`.** The fourth probe used it and landed
+16pt *inside* the safe area at both ends, because it adds the default padding on top of an inset
+that was already correct. Anyone meeting this again and reaching for the explicit form gets a
+layout that looks almost right and is wrong by one padding step.
+
+**What the fixed render shows, which is worth knowing before the device test.** The title bar's
+*material* still bleeds up under the Dynamic Island while its *content* sits below it -- SwiftUI
+extends a background that is flush against a safe-area edge, which is the standard bar idiom and
+is what a reader expects. The footer does not bleed at the bottom, because its 8pt gap holds it
+off the edge, so the page colour runs under it to the bottom of the screen. Both are right.
+
+**56. No screenshot had ever been drawn with the app's accent color.** The app tints its whole
 hierarchy through `ishiTheme`, which the harness never applied, so controls in every capture
 rendered in SwiftUI's default blue and green -- colours the app does not use. The evidence is the
 toggles in Reader-18. The scrub bar's slider is the exception and not evidence of this: it sets
@@ -648,7 +669,20 @@ so applies the modifier itself. Now applied in the harness, outermost, so a scre
 accent still overrides it from the inside. The second defect this phase found in the instrument
 rather than in the app, after the missing safe area.
 
-**57. The indeterminate sweep spinner is faint on a dark theme, and is left that way.** A
+**57. The determinate sweep ring had no track.** It drew a trimmed `Circle` and nothing behind
+it, so at 62% it was a bare arc floating beside the text -- a stray bracket rather than a ring
+three-fifths full, with nothing on screen to say how much of a whole it stood for. Two lines: a
+second circle at a quarter opacity underneath. Found by reading the gallery captures side by
+side, which is what that gallery is for.
+
+**58. UI strings are American, because Android's are.** The reader sheet said "Use the
+publisher's colours" two rows above a segmented control reading "Center" -- the enum labels having
+been deliberately matched to Android's `PositionSlot.CENTER` and friends. Android's own settings
+drawer says "Accent color", so American wins and the three British strings on this side
+("colours" twice, "Accent colour") are now American too. Code comments stay as they are: they are
+prose for whoever reads the source, not strings the reader sees.
+
+**59. The indeterminate sweep spinner is faint on a dark theme, and is left that way.** A
 `ProgressView`'s activity indicator draws its segments at graduated alpha, so a yellow-on-black
 theme renders it as dim olive. Replacing it with a hand-drawn rotating arc would fix the colour --
 but it would need `@State` and a repeating animation, which is exactly what makes a snapshot

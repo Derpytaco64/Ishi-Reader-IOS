@@ -87,7 +87,7 @@ struct ReaderSettingsSheet: View {
             }
 
             if settings.theme != nil {
-                Button("Use the publisher's colours") { settings.theme = nil }
+                Button("Use the publisher's colors") { settings.theme = nil }
                     .font(.subheadline)
             }
         } header: {
@@ -96,7 +96,7 @@ struct ReaderSettingsSheet: View {
             // Worth saying out loud, because the alternative is a reader wondering why one book
             // ignores the setting: with no theme chosen, nothing is overridden at all.
             if settings.theme == nil {
-                Text("The book's own colours are being used.")
+                Text("The book's own colors are being used.")
             }
         }
     }
