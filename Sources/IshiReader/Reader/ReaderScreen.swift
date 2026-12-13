@@ -55,6 +55,7 @@ struct ReaderContent: View {
                 if model.isLoading { loading }
                 if let message = model.errorMessage { failure(message) }
             }
+            .overlay { highlightCard }
             .background { page }
             // Hidden with the chrome, so a page of text is the whole screen. Readium's default
             // content insets are sized to survive this without reflowing the page.
@@ -106,7 +107,11 @@ struct ReaderContent: View {
             IshiTheme.background
 
             if let navigator = model.navigator {
-                EPUBNavigatorView(navigator: navigator)
+                EPUBNavigatorView(
+                    navigator: navigator,
+                    onHighlight: { selection in model.beginHighlight(for: selection) },
+                    onBookmark: { locator in Task { await model.addBookmark(at: locator) } }
+                )
             }
         }
         .ignoresSafeArea()
@@ -159,6 +164,27 @@ struct ReaderContent: View {
         // Explicit, because this is now the layout root and the page behind it is sized to it:
         // a chrome that did not fill the screen would crop the book to its own width.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The colour swatches, when a passage has been selected or an existing highlight tapped.
+    ///
+    /// Outside the chrome's own fade: a reader who selects text with the chrome hidden has not
+    /// asked for the chrome back, and a card that faded with it would be unusable in exactly the
+    /// state most reading happens in.
+    @ViewBuilder
+    private var highlightCard: some View {
+        if let annotations = model.annotations, let pending = annotations.pendingHighlight {
+            HighlightColorPopover(
+                anchor: pending.frame,
+                selected: pending.color,
+                onSelect: { color in Task { await annotations.chooseColor(color) } },
+                onDelete: pending.isExisting
+                    ? { Task { await annotations.deletePendingHighlight() } }
+                    : nil,
+                onDismiss: annotations.dismissHighlightOptions
+            )
+            .transition(.opacity)
+        }
     }
 
     /// Drag to anywhere in the book.

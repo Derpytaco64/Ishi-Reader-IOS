@@ -21,6 +21,7 @@ public final class AppEnvironment {
     public let positions: PositionRepository
     public let downloads: BookDownloadRepository
     public let pageCounts: ExactPageCountRepository
+    public let annotations: AnnotationsRepository
 
     public init(
         preferences: AppPreferences,
@@ -38,6 +39,7 @@ public final class AppEnvironment {
         self.positions = PositionRepository(api: api, database: database)
         self.downloads = BookDownloadRepository(api: api)
         self.pageCounts = ExactPageCountRepository(database: database)
+        self.annotations = AnnotationsRepository(api: api, database: database)
     }
 
     /// The real graph, for the running app.

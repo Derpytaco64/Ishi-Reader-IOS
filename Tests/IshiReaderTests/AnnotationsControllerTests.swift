@@ -163,18 +163,35 @@ final class AnnotationsControllerTests: XCTestCase {
     // MARK: - The diff
 
     /// `apply(decorations:in:)` diffs against the last list for the group, so an unforced re-push
-    /// of an unchanged list does nothing. A forced one clears first, which is what makes the
-    /// second call a real list of insertions.
-    func testAForcedReapplyClearsEachGroupFirst() async throws {
+    /// of an unchanged list does nothing at all. A forced one has to hand over a list the diff
+    /// cannot mistake for the one before it -- and it cannot do that by clearing the group first,
+    /// because the second call cancels the clear's task before it records the empty baseline. The
+    /// generation in `userInfo` is what makes every decoration unequal to the stored copy.
+    func testAForcedReapplyPushesAListTheDiffCannotMiss() async throws {
         await controller.addHighlight(at: locator())
+        let before = try XCTUnwrap(navigator.current(AnnotationsController.Group.highlights).first)
         navigator.applied.removeAll()
 
         controller.reapplyDecorations()
 
         let pushes = navigator.pushes(to: AnnotationsController.Group.highlights)
-        XCTAssertEqual(pushes.count, 2, "a clear and then the list")
-        XCTAssertTrue(pushes[0].isEmpty)
-        XCTAssertEqual(pushes[1].count, 1)
+        XCTAssertEqual(pushes.count, 1, "one push -- a clear first would be cancelled by this one")
+
+        let after = try XCTUnwrap(pushes.first?.first)
+        XCTAssertEqual(after.id, before.id, "the same annotation")
+        XCTAssertNotEqual(after, before, "but not equal, or the navigator's diff reports nothing")
+    }
+
+    /// The other half of the same contract: an ordinary redraw of an unchanged list must *not*
+    /// churn, or every page turn would rewrite every decoration on the page.
+    func testAnUnforcedReapplyLeavesTheDecorationsEqual() async throws {
+        await controller.addHighlight(at: locator())
+        let before = try XCTUnwrap(navigator.current(AnnotationsController.Group.highlights).first)
+
+        await controller.refresh()
+
+        let after = try XCTUnwrap(navigator.current(AnnotationsController.Group.highlights).first)
+        XCTAssertEqual(after, before)
     }
 
     // MARK: - Editing
@@ -222,6 +239,84 @@ final class AnnotationsControllerTests: XCTestCase {
     func testTheChapterTitleIsResolvedAtCreation() async throws {
         await controller.addHighlight(at: locator())
         XCTAssertEqual(controller.highlights.first?.chapterTitle, "Chapter One")
+    }
+
+    // MARK: - The colour card
+
+    func testSelectingAPassageOpensTheCardWithNothingChosen() async throws {
+        controller.beginHighlight(at: locator(), frame: CGRect(x: 10, y: 200, width: 180, height: 22))
+
+        let pending = try XCTUnwrap(controller.pendingHighlight)
+        XCTAssertFalse(pending.isExisting, "nothing to delete until there is a highlight")
+        XCTAssertNil(pending.color, "no swatch is ringed for a passage that is not highlighted yet")
+        XCTAssertEqual(pending.frame?.minY, 200, "the card anchors to the selection")
+        XCTAssertTrue(controller.highlights.isEmpty, "and nothing is saved until a colour is picked")
+    }
+
+    func testChoosingAColourForASelectionCreatesTheHighlight() async throws {
+        controller.beginHighlight(at: locator(), frame: nil)
+        await controller.chooseColor(.pink)
+
+        XCTAssertEqual(controller.highlights.count, 1)
+        XCTAssertEqual(controller.highlights.first?.color, "pink")
+        XCTAssertNil(controller.pendingHighlight, "the card closes on the tap")
+    }
+
+    func testTappingAnExistingHighlightOpensItsOwnCard() async throws {
+        await controller.addHighlight(at: locator(), color: .green)
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+
+        controller.showOptions(forHighlight: id, at: CGRect(x: 0, y: 40, width: 100, height: 20))
+
+        let pending = try XCTUnwrap(controller.pendingHighlight)
+        XCTAssertTrue(pending.isExisting)
+        XCTAssertEqual(pending.color, .green, "its own colour is the one ringed")
+    }
+
+    func testChoosingAColourFromAnExistingCardRecolours() async throws {
+        await controller.addHighlight(at: locator(), color: .green)
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+
+        controller.showOptions(forHighlight: id, at: nil)
+        await controller.chooseColor(.blue)
+
+        XCTAssertEqual(controller.highlights.count, 1, "still one highlight")
+        XCTAssertEqual(controller.highlights.first?.id, id)
+        XCTAssertEqual(controller.highlights.first?.color, "blue")
+    }
+
+    func testDeletingFromTheCardRemovesTheHighlight() async throws {
+        await controller.addHighlight(at: locator())
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+
+        controller.showOptions(forHighlight: id, at: nil)
+        await controller.deletePendingHighlight()
+
+        XCTAssertTrue(controller.highlights.isEmpty)
+        XCTAssertNil(controller.pendingHighlight)
+        XCTAssertTrue(navigator.current(AnnotationsController.Group.highlights).isEmpty)
+    }
+
+    func testDismissingTheCardLeavesEverythingAlone() async throws {
+        await controller.addHighlight(at: locator(), color: .yellow)
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+
+        controller.showOptions(forHighlight: id, at: nil)
+        controller.dismissHighlightOptions()
+
+        XCTAssertNil(controller.pendingHighlight)
+        XCTAssertEqual(controller.highlights.first?.color, "yellow")
+    }
+
+    /// The reader's own items are *added* to the system edit menu rather than replacing it, so
+    /// Copy and Look Up survive. What the menu actually looks like is a device question -- a
+    /// `UIEditMenuInteraction` is not something a unit test or a snapshot can open -- so this
+    /// only holds the arithmetic: the defaults, plus ours.
+    func testTheSelectionMenuAddsToTheSystemItemsRatherThanReplacingThem() {
+        XCTAssertEqual(
+            ReaderSelectionActions.all.count,
+            EditingAction.defaultActions.count + 2
+        )
     }
 
     // MARK: - The flash

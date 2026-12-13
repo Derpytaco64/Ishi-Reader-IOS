@@ -55,6 +55,10 @@ public final class ReaderViewModel {
     /// navigation a reader cannot undo by turning back a page, so it is the one that needs this.
     public private(set) var returnLocator: Locator?
 
+    /// This book's annotations, once it is open. Nil before that and after a failure, exactly as
+    /// the navigator is -- the two are built together.
+    public private(set) var annotations: AnnotationsController?
+
     /// How the book is rendered. Writing it persists the change and pushes it to the navigator,
     /// so the settings sheet can bind straight to this and the page behind it updates as the
     /// reader drags a slider.
@@ -164,6 +168,7 @@ public final class ReaderViewModel {
     private let loader: PublicationLoader
     private let positions: PositionRepository
     private let readerPreferences: ReaderPreferencesStore
+    private let annotationsRepository: AnnotationsRepository
 
     /// Held because the navigator is given the publication rather than taking ownership of it,
     /// and because a vertical margin change rebuilds the navigator from it -- which is what keeps
@@ -202,6 +207,7 @@ public final class ReaderViewModel {
         positions: PositionRepository,
         readerPreferences: ReaderPreferencesStore,
         pageCounts: ExactPageCountRepository,
+        annotations: AnnotationsRepository,
         staging: (any SweepStaging)? = nil
     ) {
         self.book = book
@@ -209,6 +215,7 @@ public final class ReaderViewModel {
         self.positions = positions
         self.readerPreferences = readerPreferences
         self.pageCounts = pageCounts
+        self.annotationsRepository = annotations
         self.injectedStaging = staging
     }
 
@@ -270,6 +277,7 @@ public final class ReaderViewModel {
                 publication: publication,
                 initialLocation: location,
                 config: EPUBNavigatorViewController.Configuration(
+                    editingActions: ReaderSelectionActions.all,
                     preferences: storedSettings.toEPUBPreferences(),
                     contentInset: Self.contentInsets(addingVerticalMargin: storedSettings.verticalMargin)
                 )
@@ -296,6 +304,17 @@ public final class ReaderViewModel {
                 publication: publication,
                 host: navigator
             )
+
+            // Kept across a rebuild -- a vertical margin change builds a second navigator, and
+            // re-reading three lists from SQLite and the server to draw the same decorations again
+            // would be work for nothing. It is re-attached instead.
+            let annotations = self.annotations ?? AnnotationsController(
+                repository: annotationsRepository,
+                manifestURL: book.manifestURL,
+                chapterTitleFor: { [weak self] locator in self?.chapters?.title(for: locator) }
+            )
+            self.annotations = annotations
+            Task { await annotations.start(navigator: navigator) }
 
             self.navigator = navigator
         } catch {
@@ -379,6 +398,17 @@ public final class ReaderViewModel {
         currentFingerprint = nil
         pageCountsUnavailable = false
         await load()
+    }
+
+    // MARK: - Selection actions
+
+    /// Opens the colour card for the passage the reader selected.
+    public func beginHighlight(for selection: Selection) {
+        annotations?.beginHighlight(at: selection.locator, frame: selection.frame)
+    }
+
+    public func addBookmark(at locator: Locator) async {
+        await annotations?.addBookmark(at: locator)
     }
 
     public func toggleChrome() {
@@ -807,6 +837,13 @@ extension ReaderViewModel: EPUBNavigatorDelegate {
     /// Every page turn, every jump, and the initial location once it has settled. This is the
     /// callback the toolkit's own documentation points at for saving the last read page.
     public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        // Only when the resource itself changes. The navigator replays a group's decorations for
+        // a spread when that spread loads, so this covers the narrower case of one submitted
+        // while a spread was mid-load -- and doing it on every page turn would rewrite every
+        // decoration on the page for nothing.
+        if currentLocator?.href != locator.href {
+            annotations?.reapplyDecorations()
+        }
         currentLocator = locator
         chapterTitle = chapters?.title(for: locator)
         // Pushes the sweep's idle gate forward, so a reader turning pages steadily is never
@@ -870,7 +907,8 @@ public extension ReaderViewModel {
             readerPreferences: ReaderPreferencesStore(
                 defaults: UserDefaults(suiteName: "preview.reader.\(UUID().uuidString)") ?? .standard
             ),
-            pageCounts: ExactPageCountRepository(database: database)
+            pageCounts: ExactPageCountRepository(database: database),
+            annotations: AnnotationsRepository(api: api, database: database)
         )
         model.storedSettings = settings
         model.isLoading = isLoading

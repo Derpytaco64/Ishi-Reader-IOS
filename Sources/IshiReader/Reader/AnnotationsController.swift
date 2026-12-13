@@ -39,6 +39,28 @@ public final class AnnotationsController {
         }
     }
 
+    /// A highlight waiting on a colour: either a passage the reader has just selected, or an
+    /// existing highlight they tapped.
+    ///
+    /// One type for both, because the card is the same card -- the website's `SelectionPopover`
+    /// makes the same choice, branching only on whether there is something to delete.
+    public struct PendingHighlight: Identifiable, Equatable {
+        /// Nil for a selection that is not a highlight yet.
+        public let highlightID: String?
+        public let locator: Locator
+        /// Where the selection or the tapped decoration sits in the navigator's own coordinates,
+        /// for anchoring the card to it. Nil means centre it.
+        public let frame: CGRect?
+        /// Drawn as a ring on the current swatch. The website relies on `:hover` for this, which
+        /// does not exist on a touch screen.
+        public let color: HighlightColor?
+
+        public var id: String { highlightID ?? "new" }
+        public var isExisting: Bool { highlightID != nil }
+    }
+
+    public private(set) var pendingHighlight: PendingHighlight?
+
     public private(set) var isLoading = true
     public private(set) var highlights: [StoredHighlight] = []
     public private(set) var bookmarks: [StoredBookmark] = []
@@ -62,6 +84,10 @@ public final class AnnotationsController {
     /// sleeping and hoping. Nothing else should touch it.
     private(set) var flashTask: Task<Void, Never>?
 
+    /// Bumped by a forced re-apply, and carried in every decoration's `userInfo` so the
+    /// navigator's diff cannot mistake the new list for the old one. See ``apply(force:)``.
+    private var generation = 0
+
     public init(
         repository: AnnotationsRepository,
         manifestURL: String,
@@ -79,6 +105,22 @@ public final class AnnotationsController {
     /// Attaches to a navigator and loads the book's annotations onto it.
     public func start(navigator: any DecorableNavigator) async {
         self.navigator = navigator
+
+        // Tapping a highlight reopens the same card the selection does, on its own decoration's
+        // rect. The event carries the group, so the decoration's id needs no prefix to say which
+        // of the three lists it came from.
+        //
+        // Hopped onto the main actor rather than assumed to be on it: the toolkit documents
+        // nothing about which context a decoration callback arrives on, and opening a card one
+        // turn later is not something a reader can perceive.
+        navigator.observeDecorationInteractions(inGroup: Group.highlights) { [weak self] event in
+            let id = event.decoration.id
+            let rect = event.rect
+            Task { @MainActor in
+                self?.showOptions(forHighlight: id, at: rect)
+            }
+        }
+
         isLoading = true
         await refresh()
     }
@@ -111,11 +153,25 @@ public final class AnnotationsController {
     /// **`force` exists because `apply(decorations:in:)` is a diff, not a draw.** The toolkit
     /// keeps the last list submitted for each group and runs `DiffableDecoration.changesByHREF`
     /// against it, so handing it an identical list produces zero changes and zero JavaScript --
-    /// a plain re-push is silently a no-op. Clearing the group first makes the second call a
-    /// genuine list of insertions. Android documents the same thing about the Kotlin side;
-    /// verified here against the 3.11.1 sources rather than assumed to port.
+    /// a plain re-push is silently a no-op, exactly as on Android.
+    ///
+    /// **Android's fix for that does not port, and the reason is mechanical.** There, the group
+    /// is cleared first and the second call is then a list of insertions. Here,
+    /// `apply(decorations:in:)` *cancels the group's pending task* before starting a new one, and
+    /// the task is what writes the group's new baseline. So a clear immediately followed by an
+    /// apply is cancelled before it records the empty list, the second call diffs against the
+    /// original one after all, and the re-push is the no-op it was meant not to be.
+    ///
+    /// So force bumps a generation counter carried in each decoration's `userInfo` instead. That
+    /// makes every decoration unequal to the copy the navigator is holding, which the diff reports
+    /// as an update for each -- and `update()` in the decorator script is `remove()` then `add()`,
+    /// so it builds the DOM range a re-push exists to build. `userInfo` is documented as "context
+    /// data specific to a reading app. Readium does not use it", and `Decoration.jsonObject`
+    /// serialises only id, locator and style, so none of this reaches the page: it is a diff
+    /// trigger and nothing else. All of it read off the 3.11.1 sources.
     private func apply(force: Bool = false) {
         guard let navigator else { return }
+        if force { generation += 1 }
 
         let highlightDecorations = decorations(
             for: highlights,
@@ -139,12 +195,6 @@ public final class AnnotationsController {
             bookmarks: bookmarkDecorations.count
         )
 
-        if force {
-            navigator.apply(decorations: [], in: Group.highlights)
-            navigator.apply(decorations: [], in: Group.notes)
-            navigator.apply(decorations: [], in: Group.bookmarks)
-        }
-
         navigator.apply(decorations: highlightDecorations, in: Group.highlights)
         navigator.apply(decorations: noteDecorations, in: Group.notes)
         navigator.apply(decorations: bookmarkDecorations, in: Group.bookmarks)
@@ -167,7 +217,8 @@ public final class AnnotationsController {
             return Decoration(
                 id: item.id,
                 locator: locator,
-                style: .highlight(tint: tint(item), isActive: true)
+                style: .highlight(tint: tint(item), isActive: true),
+                userInfo: ["generation": generation]
             )
         }
     }
@@ -215,6 +266,59 @@ public final class AnnotationsController {
     public func note(id: String) -> StoredNote? { notes.first { $0.id == id } }
 
     // MARK: - Highlights
+
+    /// Opens the colour card for a passage the reader has selected but not yet highlighted.
+    ///
+    /// Takes the locator and the rect rather than the `Selection` they came out of, which keeps
+    /// this testable: `Selection`'s memberwise initialiser is internal to the toolkit, so a test
+    /// in this project cannot build one at all.
+    public func beginHighlight(at locator: Locator, frame: CGRect?) {
+        pendingHighlight = PendingHighlight(
+            highlightID: nil,
+            locator: locator,
+            frame: frame,
+            color: nil
+        )
+    }
+
+    /// Opens the same card for an existing highlight, with its colour ringed and a delete button.
+    public func showOptions(forHighlight id: String, at frame: CGRect?) {
+        guard
+            let existing = highlight(id: id),
+            let value = existing.locator,
+            let locator = LocatorBridge.locator(from: value)
+        else { return }
+
+        pendingHighlight = PendingHighlight(
+            highlightID: id,
+            locator: locator,
+            frame: frame,
+            color: HighlightColor(id: existing.color)
+        )
+    }
+
+    public func dismissHighlightOptions() {
+        pendingHighlight = nil
+    }
+
+    /// Creates the pending highlight, or recolours the existing one.
+    public func chooseColor(_ color: HighlightColor) async {
+        guard let pending = pendingHighlight else { return }
+        // Closed first, so the card goes away on the tap rather than when the write comes back.
+        pendingHighlight = nil
+
+        if let id = pending.highlightID {
+            await setColor(color, forHighlight: id)
+        } else {
+            await addHighlight(at: pending.locator, color: color)
+        }
+    }
+
+    public func deletePendingHighlight() async {
+        guard let id = pendingHighlight?.highlightID else { return }
+        pendingHighlight = nil
+        await deleteHighlight(id: id)
+    }
 
     public func addHighlight(at locator: Locator, color: HighlightColor = .fallback) async {
         guard let json = LocatorBridge.json(from: locator) else { return }

@@ -58,6 +58,7 @@ final class ReaderPageCountWiringTests: XCTestCase {
             positions: positions,
             readerPreferences: ReaderPreferencesStore(defaults: defaults),
             pageCounts: pageCounts,
+            annotations: AnnotationsRepository(api: api, database: database),
             staging: staging
         )
     }
@@ -167,6 +168,7 @@ final class ReaderPageCountWiringTests: XCTestCase {
             positions: positions,
             readerPreferences: ReaderPreferencesStore(defaults: defaults),
             pageCounts: pageCounts,
+            annotations: AnnotationsRepository(api: api, database: database),
             staging: secondStaging
         )
         await second.load()

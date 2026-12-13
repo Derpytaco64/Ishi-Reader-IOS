@@ -28,7 +28,7 @@ public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
 
     public var color: Color { Color(hex: hex) }
 
-    public var uiColor: UIColor { UIColor(color) }
+    public var uiColor: UIColor { AnnotationTint.uiColor(hex) }
 
     /// What a new highlight gets when the reader taps "Highlight" without choosing.
     public static let fallback = HighlightColor.yellow
@@ -55,5 +55,19 @@ public enum AnnotationTint {
     /// reads as transient feedback rather than as something the reader just created.
     public static let flash: UInt32 = 0xFF5722
 
-    public static func uiColor(_ hex: UInt32) -> UIColor { UIColor(Color(hex: hex)) }
+    /// Built from components rather than by wrapping a `SwiftUI.Color`, because equality is
+    /// load-bearing here and not merely tidy: a decoration's tint is part of the decoration, and
+    /// the navigator decides whether to redraw anything by comparing the list it is given against
+    /// the list it is holding. Two `UIColor`s with the same components in the same space compare
+    /// equal; what `UIColor(Color(...))` hands back is a wrapper whose equality is its own
+    /// business, and an unforced redraw that looked like a change would rewrite every decoration
+    /// on the page at every page turn.
+    public static func uiColor(_ hex: UInt32) -> UIColor {
+        UIColor(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
 }

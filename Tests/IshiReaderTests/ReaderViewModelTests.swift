@@ -48,7 +48,8 @@ final class ReaderViewModelTests: XCTestCase {
             ),
             positions: positions,
             readerPreferences: ReaderPreferencesStore(defaults: defaults),
-            pageCounts: ExactPageCountRepository(database: database)
+            pageCounts: ExactPageCountRepository(database: database),
+            annotations: AnnotationsRepository(api: api, database: database)
         )
     }
 

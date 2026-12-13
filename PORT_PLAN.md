@@ -696,7 +696,7 @@ trade than a faint sub-second spinner.
 |---|---|---|
 | 4a | The local-first store for one id-keyed list, and the repository over it | done |
 | 4b | The palette, and the controller that keeps the page decorated | done |
-| 4c | The selection menu, and the colour popover it opens | |
+| 4c | The selection menu, and the colour popover it opens | done (Note waits for 4e) |
 | 4d | The annotations panel: rows, filter, book-order sort, jump + flash | |
 | 4e | The note editor | |
 | 4f | Book detail's own annotations section, and the Markdown export | |
@@ -725,13 +725,41 @@ improvement that makes the two clients disagree about what one note looks like: 
 `*hello*` would show asterisks on Android and italics here. Parity wins; notes are drawn as plain
 text, and the table row above says so.
 
-**61. The decoration API diffs against the last list on this side too, so Android's force-clear
-trick ports unchanged.** `apply(decorations:in:)` is documented as "declare the current state" and
-is implemented through `DiffableDecoration.changesByHREF(from:)`, a DifferenceKit `StagedChangeset`
-against the group's previous list -- the Swift counterpart of the Kotlin `changesByHref` that
-`AnnotationsController` has a comment about. So re-submitting an identical list is silently a
-no-op, and a re-push after a chapter load has to clear the group first to turn the second call
-into a genuine list of insertions. Verified against the 3.11.1 tag's own sources, not from memory.
+**61. The decoration API diffs against the last list on this side too -- but Android's
+force-clear trick does *not* port, and I had written down that it did.** The diff half is the
+same: `apply(decorations:in:)` is documented as "declare the current state" and runs
+`DiffableDecoration.changesByHREF(from:)`, a DifferenceKit `StagedChangeset` against the group's
+previous list, so re-submitting an identical list is silently a no-op exactly as in Kotlin. I
+recorded from that -- reading the protocol and the diff, and no further -- that clearing the group
+first would therefore turn the second call into a list of insertions, as it does on Android.
+
+Reading `EPUBNavigatorViewController`'s own implementation says otherwise. `apply` **cancels the
+group's pending task** before starting a new one, and that task is what writes the group's new
+baseline (`self.decorations[group] = target`, after an `await self.initialized()`). So a clear
+immediately followed by an apply is cancelled before it ever records the empty list: the second
+call diffs against the original list after all, finds nothing changed, emits no JavaScript, and
+the re-push is the exact no-op the clear was there to prevent. Writing the clear-then-apply would
+have produced code that looks like Android's, reads as correct, and does nothing.
+
+**What works instead is a generation counter in `userInfo`.** Bumped on a forced re-apply and
+carried by every decoration, it makes each one unequal to the copy the navigator holds, which the
+diff reports as an update per item -- and `update()` in `decorator.js` is `remove()` then `add()`,
+so it builds the DOM range a re-push exists to build. Nothing leaks to the page: `userInfo` is
+documented as "context data specific to a reading app. Readium does not use it", and
+`Decoration.jsonObject` serialises only id, locator and style. It is a diff trigger and nothing
+else.
+
+**Which also makes decoration equality load-bearing, tint included.** A tint built by wrapping a
+`SwiftUI.Color` is a wrapper whose equality is its own business; two `UIColor`s built from the
+same components in the same space are reliably equal. The palette builds from components for that
+reason, and a test asserts that an *unforced* redraw leaves the decorations equal -- without it,
+every page turn would rewrite every decoration on the page.
+
+**How much this matters is smaller than on Android, and worth knowing before the device test.**
+The Swift navigator replays the stored decorations for a spread's own hrefs when that spread
+loads, as `.add` changes, so a chapter loaded later is decorated without any re-push at all. The
+forced path is a defence against the narrower window -- decorations submitted while a spread is
+mid-load -- not the main mechanism.
 
 **62. There is no action mode here; the selection menu is the system edit menu.** Android
 replaced the web view's action mode wholesale with `AnnotationSelectionActionModeCallback`, which
