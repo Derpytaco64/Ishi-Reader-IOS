@@ -137,6 +137,101 @@ dependency list actually changes.
 
 ---
 
+## Phase 2 outcome (shell, library, home, series, detail, shelves, settings)
+
+Six slices, each committed and verified on its own: the data layer the screens need, the login
+flow and theme, the library grid, reading position plus Home's shelves, the series grid and book
+detail, and shelves plus settings plus the tab shell. The same reasoning as Phase 1 — with CI as
+the only compiler, one commit per slice means a failure names its own cause.
+
+What the app does now: signs in, lists the library with search and sort, derives Home's four
+shelves exactly as the website does, groups the library into series, shows a book's own page with
+its position-derived progress, lets the user author custom shelves with the website's emoji
+picker, and carries theme, accent, cover size and shelf order through the server's shared prefs
+blob. The reader itself is Phase 3, so the detail screen's primary action is deliberately
+disabled and says so.
+
+### Things worth recording
+
+**1. `??`'s right-hand side is a non-async autoclosure.**
+`user = current?.user ?? (try? await auth.cachedUser())` does not compile, for exactly the reason
+`XCTAssert`'s arguments did not in Phase 1. Two different constructs, one rule: an autoclosure
+parameter is not an async context. Written out as an `if`/`else` at the site, with the reason
+beside it.
+
+**2. xcbeautify drops the file and line from a compiler diagnostic, and a build failure produces
+no `.xcresult`.** The error above reached me as the bare words "'async' call in a function that
+does not support concurrency" — no position, nothing to grep. That cost a full round trip to
+locate by reading. `check.yml` now tees both `xcodebuild` invocations to `build/logs/` and uploads
+them on failure. On the very next failure that artifact gave file, line, column and the offending
+source line. This is the single highest-value change of the phase: the inner loop's latency is the
+project's bottleneck, and a failure that does not say where it is doubles it.
+
+**3. A `"#` inside a `#"…"#` raw string closes the delimiter early — third occurrence.** Every
+JSON fixture carrying a hex colour needs `##"…"##`. It is now a known-and-checked pattern rather
+than a surprise: `grep -rn '#"' Tests/ | grep '"#[0-9A-Fa-f]'` finds them all.
+
+**4. GRDB's `write`/`read` have sync and async overloads, and an `async` function selects the
+async one.** The same `try database.writer.write { … }` compiles in a non-async test and fails in
+an `async` one, which reads as the call being wrong when it is the context that changed.
+
+**5. `ImageRenderer` does not run `onAppear` either — not just `.task`.** Android's `FlowRow` has
+no SwiftUI equivalent on iOS 17, and the obvious port is a `GeometryReader` that measures its
+children into `@State` and lays out on the next pass. Under the screenshot harness that renders as
+one unwrapped overflowing row in every image, because the measuring pass never runs. Implemented
+as a `Layout` conformance instead, which computes synchronously during layout. The general lesson:
+a view whose correctness depends on a second pass cannot be reviewed by this project at all.
+
+**6. Reading position's conflict rule arrived earlier than planned, because Home needs it.**
+`PositionRepository` is local-first and its rule is *a pending local write always wins, with no
+comparison* — the answer the Android build reached after two wrong ones. Both wrong answers are
+now pinned by tests rather than described in a comment: adopting whichever side is further along
+undoes deliberate backwards reading, and comparing save timestamps silently drops local writes on
+any device whose clock runs behind the server's. Phase 5 inherits the outbox drain; the rule
+itself is settled.
+
+**7. Two concurrency primitives Swift does not supply.** `withTimeLimit` ports Kotlin's
+`withTimeoutOrNull`, needed because `APIClient`'s 30-seconds-per-request budget is right for a
+user-initiated call and wrong for the position check Home runs once per previously-read book.
+`mapConcurrently` bounds the fan-out: Android's unbounded `awaitAll` would, on iOS, queue most
+requests behind `URLSession`'s per-host connection limit and then run the per-request timeout down
+on calls that had not been sent yet — turning a slow refresh into a wrong one.
+
+**8. Cancelling an in-flight request is not the same as superseding it.** The accent picker fires
+on every drag movement. Cancelling the previous patch still leaves a request already on the wire
+free to complete, and it can be the last to arrive — leaving the server holding a colour the user
+only dragged through, invisible until the next launch. Settings patches are serialised instead,
+each sending the *latest* value rather than the one that triggered it.
+
+**9. A shelf entry outlives the book it points at.** The prefs blob keeps a url; the library can
+lose the book. Every join is `compactMap`, and the count on an overview row is the joined count,
+not the stored one — otherwise a row claims five books and shows three.
+
+**10. The emoji picker is transcribed and verified, not reimplemented.** All 557 choices come from
+the website's own `shelfIcons.ts`, checked identical icon-for-icon and label-for-label by script
+before committing. These strings are what gets stored, so a shelf created on one client has to
+show the same icon on the other.
+
+### Platform divergences accepted this phase
+
+| Android | iOS | Why |
+|---|---|---|
+| Navigation drawer (settings) | Sheet | There is no drawer idiom on iOS; the platform's own apps put this behind a button. |
+| Swipeable pager for the four tabs | `TabView`, no swipe between tabs | A horizontal swipe means something else inside the reader and the comic viewer; a shell that swiped would fight them. Per-tab navigation stacks come free. |
+| Library search is case-insensitive substring | Also folds diacritics | A search is a local read-only view, so a broader match can only surface a book the reader wanted. Nothing is written, so no client can disagree about a stored value. |
+| Hand-rolled long-press drag to reorder shelves | `List` `onMove`, plus per-row Move Up/Down | `onMove` reports once per completed gesture, so the reorder can persist immediately; the menu rows are the only route when a drag is unavailable, VoiceOver included. |
+| `java.net.URLDecoder` turns `+` into a space | Left alone | Already recorded in Phase 1; stated again because `manifestURL` is now on the hot path for every screen. |
+
+### Deliberately deferred, and where to
+
+Book detail's annotations list, reading-timer snapshot, completed-read history and AniList
+tracking each read from a repository that does not exist yet (Phases 4 and 8). The settings sheet
+has no "only show downloaded books" toggle or downloaded-files section (Phase 5) and offers a
+fixed set of accent swatches rather than the colour wheel (Phase 8) — the swatches write the same
+`accentColor` string the wheel will. Each omission is noted at its own call site, not only here.
+
+---
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android
@@ -335,7 +430,7 @@ rather than a long dark period.
 |---|---|---|
 | **0** | **Pipeline proof** | New public repo, `project.yml`, three workflows, hello-world IPA **installed on-device via SideStore**. Stop here until it works. |
 | 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, cookie-backed session, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. **See Phase 1 outcome.** |
-| 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, book detail, series view, shelves with emoji icons, settings drawer. |
+| 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, Home's four derived shelves, book detail, series view, shelves with emoji icons, settings. Reading position's conflict rule came early, because Home needs it. **See Phase 2 outcome.** |
 | 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. |
 | 4 | Annotations | Highlights with colour picker, bookmarks, notes with Markdown rendering, annotations panel with jump + flash animation, selection menu. |
 | 5 | Offline + sync | Book downloads, per-book status rings, delete-local, full offline entry, outbox + reconcilers, foreground/BGTask drain, migration tooling. |

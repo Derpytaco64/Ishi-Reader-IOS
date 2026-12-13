@@ -11,10 +11,12 @@ final class SettingsViewModelTests: XCTestCase {
     private var api: APIClient!
     private var prefs: LibraryPrefsRepository!
     private var model: SettingsViewModel!
+    private var server: StubPrefsServer!
 
     override func setUp() async throws {
         try await super.setUp()
         StubURLProtocol.reset()
+        server = StubPrefsServer()
         database = try IshiDatabase.inMemory()
         api = try await makeStubbedAPIClient()
         prefs = LibraryPrefsRepository(api: api, database: database)
@@ -23,6 +25,7 @@ final class SettingsViewModelTests: XCTestCase {
 
     override func tearDown() {
         StubURLProtocol.reset()
+        server = nil
         model = nil
         prefs = nil
         api = nil
@@ -30,10 +33,14 @@ final class SettingsViewModelTests: XCTestCase {
         super.tearDown()
     }
 
+    /// Installs a prefs endpoint that remembers what it is sent. A static stub would re-serve
+    /// the original blob after a successful patch -- and since the repository clears its outbox on
+    /// success, every assertion below would read back the value it started with. See
+    /// `StubPrefsServer`.
     private func stubPrefs(_ blob: String = "{}") {
-        StubURLProtocol.route([
-            "/api/userdata/library-prefs": StubURLProtocol.ok("{\"libraryPrefs\":\(blob)}"),
-        ])
+        let object = (try? IshiJSON.decode([String: JSONValue].self, from: Data(blob.utf8))) ?? [:]
+        server = StubPrefsServer(object)
+        server.install()
     }
 
     // MARK: - Reading

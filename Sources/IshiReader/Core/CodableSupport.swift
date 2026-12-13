@@ -61,4 +61,11 @@ public enum IshiJSON {
     public static func encode<T: Encodable>(_ value: T) throws -> Data {
         try encoder.encode(value)
     }
+
+    /// Any `Encodable` as a `JSONValue`, for the places that hold opaque JSON rather than a typed
+    /// model -- the library-prefs blob and its patch bodies, where a typed value has to be folded
+    /// into an object this client must not otherwise disturb.
+    public static func value<T: Encodable>(_ value: T) throws -> JSONValue {
+        try decode(JSONValue.self, from: encode(value))
+    }
 }

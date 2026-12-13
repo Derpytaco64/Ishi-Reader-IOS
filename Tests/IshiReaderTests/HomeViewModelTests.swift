@@ -13,10 +13,12 @@ final class HomeViewModelTests: XCTestCase {
     private var positions: PositionRepository!
     private var prefs: LibraryPrefsRepository!
     private var model: HomeViewModel!
+    private var server: StubPrefsServer!
 
     override func setUp() async throws {
         try await super.setUp()
         StubURLProtocol.reset()
+        server = StubPrefsServer()
         database = try IshiDatabase.inMemory()
         api = try await makeStubbedAPIClient()
         positions = PositionRepository(api: api, database: database)
@@ -31,6 +33,7 @@ final class HomeViewModelTests: XCTestCase {
 
     override func tearDown() {
         StubURLProtocol.reset()
+        server = nil
         model = nil
         prefs = nil
         positions = nil
@@ -62,13 +65,13 @@ final class HomeViewModelTests: XCTestCase {
         )
     }
 
-    /// Stubs the library listing plus an empty prefs blob and a position route, which is every
-    /// network call a refresh makes.
+    /// Stubs the library listing, a position route, and a prefs endpoint that remembers what it
+    /// is sent -- which Continue Reading's dismiss needs, since a static one would re-serve the
+    /// pre-dismiss blob the moment the patch succeeded. See `StubPrefsServer`.
     private func stub(_ books: [Book], positionProgression: Double? = nil) throws {
         let listing = try IshiJSON.encode(BooksResponse(books: books))
         var routes: [String: Result<(status: Int, body: String), Error>] = [
             "/api/books": StubURLProtocol.ok(String(decoding: listing, as: UTF8.self)),
-            "/api/userdata/library-prefs": StubURLProtocol.ok(#"{"libraryPrefs":{}}"#),
         ]
         if let positionProgression {
             routes["/api/userdata/position"] = StubURLProtocol.ok(
@@ -77,7 +80,7 @@ final class HomeViewModelTests: XCTestCase {
         } else {
             routes["/api/userdata/position"] = StubURLProtocol.ok("{}")
         }
-        StubURLProtocol.route(routes)
+        server.install(routes)
     }
 
     // MARK: - Continue Reading
@@ -262,9 +265,8 @@ final class HomeViewModelTests: XCTestCase {
         await model.refresh()
         XCTAssertFalse(model.isEmpty)
 
-        StubURLProtocol.route([
+        server.goOffline([
             "/api/books": StubURLProtocol.unreachable(),
-            "/api/userdata/library-prefs": StubURLProtocol.unreachable(),
             "/api/userdata/position": StubURLProtocol.unreachable(),
         ])
         await model.refresh()
@@ -287,10 +289,7 @@ final class HomeViewModelTests: XCTestCase {
 
     func testCoverURLsAreMadeAbsolute() async throws {
         let listing = #"{"books":[{"title":"T","author":"A","cover":"/api/covers/x.jpg","url":"u","addedAt":1}]}"#
-        StubURLProtocol.route([
-            "/api/books": StubURLProtocol.ok(listing),
-            "/api/userdata/library-prefs": StubURLProtocol.ok(#"{"libraryPrefs":{}}"#),
-        ])
+        server.install(["/api/books": StubURLProtocol.ok(listing)])
         await model.refresh()
 
         let book = try XCTUnwrap(model.myLibrary.first)

@@ -11,10 +11,12 @@ final class ShelvesViewModelTests: XCTestCase {
     private var api: APIClient!
     private var prefs: LibraryPrefsRepository!
     private var model: ShelvesViewModel!
+    private var server: StubPrefsServer!
 
     override func setUp() async throws {
         try await super.setUp()
         StubURLProtocol.reset()
+        server = StubPrefsServer()
         database = try IshiDatabase.inMemory()
         api = try await makeStubbedAPIClient()
         prefs = LibraryPrefsRepository(api: api, database: database)
@@ -27,6 +29,7 @@ final class ShelvesViewModelTests: XCTestCase {
 
     override func tearDown() {
         StubURLProtocol.reset()
+        server = nil
         model = nil
         prefs = nil
         api = nil
@@ -42,14 +45,18 @@ final class ShelvesViewModelTests: XCTestCase {
 
     private var library: [Book] { [book("a"), book("b"), book("c")] }
 
+    /// Stubs the library listing, and the prefs endpoint with a server that actually remembers
+    /// what it is sent -- see `StubPrefsServer` for why a static one would make a working
+    /// implementation look broken here.
     private func stub(books: [Book], shelves: [CustomShelf] = []) throws {
         let listing = try IshiJSON.encode(BooksResponse(books: books))
-        let shelvesJSON = String(decoding: try IshiJSON.encode(shelves), as: UTF8.self)
-        StubURLProtocol.route([
+        if shelves.isEmpty {
+            server = StubPrefsServer()
+        } else {
+            server = StubPrefsServer(["customShelves": try IshiJSON.value(shelves)])
+        }
+        server.install([
             "/api/books": StubURLProtocol.ok(String(decoding: listing, as: UTF8.self)),
-            "/api/userdata/library-prefs": StubURLProtocol.ok(
-                "{\"libraryPrefs\":{\"customShelves\":\(shelvesJSON)}}"
-            ),
         ])
     }
 

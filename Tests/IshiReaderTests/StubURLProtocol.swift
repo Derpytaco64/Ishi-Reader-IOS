@@ -42,8 +42,9 @@ final class StubURLProtocol: URLProtocol {
     }
 
     /// Drains `httpBodyStream`, falling back to `httpBody` for a request built by hand rather
-    /// than sent through a session.
-    private static func body(of request: URLRequest) -> Data? {
+    /// than sent through a session. Internal rather than private because a stub that *responds*
+    /// to what was sent -- see `StubPrefsServer` -- needs it too.
+    static func body(of request: URLRequest) -> Data? {
         if let body = request.httpBody { return body }
         guard let stream = request.httpBodyStream else { return nil }
 
