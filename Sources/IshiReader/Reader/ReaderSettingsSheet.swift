@@ -50,10 +50,11 @@ struct ReaderSettingsSheet: View {
 
     private var themeSection: some View {
         Section {
-            // A grid of swatches rather than a picker: these are colours, and their names
-            // ("Contrast 2") say nothing a reader can act on. Each swatch renders in its own
-            // palette, so the control shows what it does.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
+            // A grid of swatches rather than a picker: a theme is a pair of colours, and the
+            // control should show what it does. Named as well as drawn, though -- Sepia and
+            // Paper are both cream, and Custom is whatever the reader last picked, so four of
+            // the eight cannot be told apart by sight alone.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 10)], spacing: 12) {
                 ForEach(ReaderTheme.allCases, id: \.self) { theme in
                     ThemeSwatch(
                         theme: theme,
@@ -137,7 +138,7 @@ struct ReaderSettingsSheet: View {
     private var layoutSection: some View {
         Section {
             OptionRow(
-                label: "Layout",
+                label: "Pages",
                 options: ReaderLayout.allCases,
                 selection: $settings.layout,
                 title: \.label
@@ -294,27 +295,55 @@ private struct ThemeSwatch: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.appSettings) private var appSettings
+
     var body: some View {
         Button(action: action) {
-            // "Aa" rather than a plain colour block: a theme is a *pair* of colours, and the
-            // contrast between them is the thing being chosen.
-            Text("Aa")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(textColor)
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(backgroundColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(
-                            isSelected ? IshiTheme.onSurface : IshiTheme.outline,
-                            lineWidth: isSelected ? 2 : 1
-                        )
-                }
+            VStack(spacing: 4) {
+                // "Aa" rather than a plain colour block: a theme is a *pair* of colours, and the
+                // contrast between them is the thing being chosen.
+                Text("Aa")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(textColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(
+                        backgroundColor,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        // Drawn in the theme's *own* text colour, which contrasts with its own
+                        // background by construction. A ring alone does not survive this grid:
+                        // against a black or navy swatch an onSurface border is invisible in
+                        // light mode, and four of the eight themes are dark.
+                        if isSelected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(textColor, backgroundColor)
+                                .padding(3)
+                        }
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                isSelected
+                                    ? IshiTheme.accent(appSettings.accentColor)
+                                    : IshiTheme.outline,
+                                lineWidth: isSelected ? 2 : 1
+                            )
+                    }
+
+                Text(theme.label)
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? IshiTheme.onSurface : IshiTheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(theme.label)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 
     /// `.custom` previews the reader's own pair, so the swatch is not lying about what picking it
