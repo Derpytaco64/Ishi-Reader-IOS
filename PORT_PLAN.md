@@ -304,7 +304,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 |---|---|---|
 | 3a | Pin Readium, and prove it parses an EPUB | done (`2c40335`) |
 | 3b | Download a book and open it as a `Publication` | done (`c76ed59`) |
-| 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | next |
+| 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | done |
 | 3d | Position save/restore and the return-to-position bar | |
 | 3e | TOC panel with chapter titles | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
@@ -345,7 +345,34 @@ pressure whenever it likes, including while a book is open, and a publication wh
 mid-read is a crash with no explanation. Excluded from backup instead, since every byte of it is
 re-downloadable. Android's equivalent uses `filesDir` for the same reason.
 
-**20. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**20. The toolkit's input observers, never a SwiftUI gesture.** Its SwiftUI guide is explicit:
+a touch modifier over the navigator stops the reader interacting with the book at all. Taps go
+through `navigator.addObserver(.tap { … })` instead. Order is load-bearing — observers run in the
+order they were added and one that handles an event re-delivers it to the rest with a `cancel`
+phase, which `ActivatePointerObserver` treats as a failed recognition. So
+`DirectionalNavigationAdapter` is bound *first* and the chrome toggle second: an edge tap turns the
+page and does not also toggle the chrome, with no geometry duplicated between the two.
+
+**21. The reader opens with its chrome visible, unlike Android.** `ReaderActivity` calls
+`setChromeVisible(false)` and leans on the hardware back button being there regardless. iOS has
+neither that nor an edge-swipe back, since the navigator's web view consumes horizontal gestures —
+so opening with the bar hidden would leave the only way out a tap the user has no reason to expect.
+First tap hides it, as on Android.
+
+**22. Readium's default content insets are the reason the page does not jump.** They are 34pt
+compact / 62pt regular, include the safe area, and are documented as deliberately large enough to
+absorb the status bar appearing and disappearing. The navigator therefore gets
+`.ignoresSafeArea()` and no SwiftUI inset of its own — insetting it twice is how a reader ends up
+reflowing its text on every tap.
+
+**23. The reader's own page cannot be screenshotted by this project.** It is a web view, and the
+harness gives a view 50ms on a run loop with no network; a captured page would be an empty frame,
+which is precisely the plausible-looking rubbish finding 14 was about. `ReaderScreenshots` covers
+the states that are real SwiftUI — opening, a long title truncating beside the close button,
+both failure messages, and the chrome hidden — and the typeset page is a device check, listed as
+one in Verification.
+
+**24. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it

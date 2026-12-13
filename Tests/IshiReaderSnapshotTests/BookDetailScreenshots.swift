@@ -43,13 +43,15 @@ final class BookDetailScreenshots: XCTestCase {
         )
     }
 
-    /// A square cover, an "Audiobook" label, a Play button and an exact time remaining instead of
-    /// an estimate.
+    /// A square cover, an "Audiobook" label, an exact time remaining instead of an estimate, and
+    /// a Play button that is deliberately dead: the player is Phase 6, and the shell passes nil
+    /// for an audiobook's action, which is how the app itself now looks.
     func testAudiobook() throws {
         try capture(
             BookDetailViewModel.previewAudiobook,
             named: "BookDetail-2-Audiobook",
             percentRead: 31.4,
+            onRead: nil,
             devices: [.phone, .phoneSmall]
         )
     }
@@ -102,9 +104,10 @@ final class BookDetailScreenshots: XCTestCase {
         )
     }
 
-    /// What this phase actually ships: the action disabled and explained, because there is no
-    /// reader behind it yet. A live-looking button that does nothing would read as a broken shell.
-    func testTheReadActionWhenThereIsNoReaderYet() throws {
+    /// The disabled action with its explanation, which an EPUB no longer reaches now that 3c
+    /// wired the Read button -- kept because `BookDetailScreen` still takes a nil action and this
+    /// is the layout it produces: a dead control that says why, rather than one that looks live.
+    func testTheActionWhenThereIsNothingToOpenItWith() throws {
         try capture(
             BookDetailViewModel.previewBook,
             named: "BookDetail-10-No-Reader",

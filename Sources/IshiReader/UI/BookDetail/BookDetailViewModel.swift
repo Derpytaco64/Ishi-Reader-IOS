@@ -190,7 +190,11 @@ public extension BookDetailViewModel {
 
     /// A book with every optional field populated, which is the layout that actually has to hold
     /// together -- the sparse case is the easy one.
-    static var previewBook: Book {
+    ///
+    /// `nonisolated` so it can be a default argument: those are evaluated in a nonisolated
+    /// context however `@MainActor` the function they belong to -- the same rule that broke the
+    /// snapshot target's compile in Phase 2.
+    nonisolated static var previewBook: Book {
         Book(
             title: "A Title Long Enough To Wrap Onto A Second Line",
             subtitle: "And A Subtitle Under It",
@@ -212,7 +216,7 @@ public extension BookDetailViewModel {
         )
     }
 
-    static var previewAudiobook: Book {
+    nonisolated static var previewAudiobook: Book {
         Book(
             title: "Sample Book 173",
             author: "Sample Author 18",

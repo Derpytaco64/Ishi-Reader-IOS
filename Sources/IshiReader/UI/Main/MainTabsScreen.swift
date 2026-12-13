@@ -56,6 +56,10 @@ public struct MainTabsScreen: View {
     /// series can clear the stack it is leaving.
     @State private var paths: [MainTab: [Book]] = [:]
     @State private var isShowingSettings = false
+    /// The book the reader is open on, if any. Held here rather than inside a tab so the reader
+    /// covers the tab bar as well as the screen -- a page of text with a tab strip under it is
+    /// not a reader.
+    @State private var readingBook: Book?
     @State private var user: PublicUser?
     @State private var avatarURL: URL?
     @State private var serverURL: String?
@@ -115,7 +119,8 @@ public struct MainTabsScreen: View {
                         // coming back later to a book the user has moved on from.
                         paths[tab] = []
                         openSeries(book)
-                    }
+                    },
+                    onRead: { readingBook = $0 }
                 ) {
                     screen(for: tab, onSelect: { paths[tab, default: []].append($0) })
                 }
@@ -132,6 +137,17 @@ public struct MainTabsScreen: View {
                 avatarURL: avatarURL,
                 serverURL: serverURL,
                 onSignOut: onSignOut
+            )
+            .appSettings(settings)
+            .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+        }
+        .fullScreenCover(item: $readingBook) { book in
+            ReaderScreen(
+                model: ReaderViewModel(
+                    book: book,
+                    loader: PublicationLoader(downloads: environment.downloads)
+                ),
+                onClose: { readingBook = nil }
             )
             .appSettings(settings)
             .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
@@ -195,6 +211,7 @@ private struct TabStack<Content: View>: View {
     @Binding var path: [Book]
     let onOpenSettings: () -> Void
     let onOpenSeries: (Book) -> Void
+    let onRead: (Book) -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -215,6 +232,9 @@ private struct TabStack<Content: View>: View {
                             positions: environment.positions,
                             api: environment.api
                         ),
+                        // Audiobooks stay disabled: the player is Phase 6, and the detail
+                        // screen says so where this is nil.
+                        onRead: book.isAudiobook ? nil : onRead,
                         onOpenSeries: book.series == nil ? nil : onOpenSeries
                     )
                 }

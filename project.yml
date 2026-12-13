@@ -133,6 +133,12 @@ targets:
       - package: Readium
         product: ReadiumStreamer
         link: false
+      # ReaderViewModelTests constructs a real EPUBNavigatorViewController, which is the one thing
+      # between a parsed publication and a page on screen and the only part of the reader that can
+      # fail headlessly -- so it is worth a test, and that test needs the module by name.
+      - package: Readium
+        product: ReadiumNavigator
+        link: false
     settings:
       base:
         # Set explicitly rather than relying on XcodeGen inferring a host app, so `@testable
