@@ -457,6 +457,93 @@ final class ReaderPositionDisplayTests: XCTestCase {
         XCTAssertNil(slots.text(at: .off))
     }
 
+    // MARK: - The scrub bar
+
+    func testAScrubAtTheStartLandsOnTheFirstPosition() {
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: 0, count: 100), 0)
+    }
+
+    func testAScrubAtTheEndLandsOnTheLastPosition() {
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: 1, count: 100), 99)
+    }
+
+    func testAScrubHalfwayLandsHalfway() {
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: 0.5, count: 101), 50)
+    }
+
+    func testAScrubInAOnePositionBookHasOnlyOnePlaceToGo() {
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: 0.7, count: 1), 0)
+    }
+
+    func testAScrubInABookWithNoPositionsGoesNowhere() {
+        XCTAssertNil(ReaderPositionDisplay.positionIndex(for: 0.5, count: 0))
+    }
+
+    /// A slider cannot report out of range, but a restored value or a rounding error can.
+    func testAnOutOfRangeScrubIsClamped() {
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: -0.5, count: 10), 0)
+        XCTAssertEqual(ReaderPositionDisplay.positionIndex(for: 1.5, count: 10), 9)
+    }
+
+    func testTheScrubPercentFallsBackToTheSliderWithNoPageCount() {
+        XCTAssertEqual(
+            ReaderPositionDisplay.scrubPercentFraction(
+                sliderValue: 0.42,
+                draggingTo: nil,
+                pageCount: nil
+            ),
+            0.42
+        )
+    }
+
+    /// Resting, with a measured book: the percentage is the page the reader is on, not the
+    /// slider's own `totalProgression` -- so it agrees with the footer directly above it.
+    func testTheScrubPercentPrefersTheMeasuredPageWhenResting() {
+        XCTAssertEqual(
+            ReaderPositionDisplay.scrubPercentFraction(
+                sliderValue: 0.42,
+                draggingTo: nil,
+                pageCount: counted(page: 206, total: 272)
+            ),
+            206.0 / 272,
+            accuracy: 1e-9
+        )
+    }
+
+    /// Mid-drag the live page is stale -- nothing has navigated, so no viewport report has
+    /// arrived -- and the previewed page has to come from the locator the release would land on.
+    /// Reading `currentPage` here would freeze the number wherever the drag started.
+    func testTheScrubPercentPreviewsTheDraggedToPage() {
+        let href = "/chapter9.xhtml"
+        XCTAssertEqual(
+            ReaderPositionDisplay.scrubPercentFraction(
+                sliderValue: 0.42,
+                draggingTo: locator(href, progression: 0),
+                pageCount: counted(
+                    page: 3,                      // stale: where the drag started
+                    total: 200,
+                    starts: [href: 150],
+                    counts: [href: 10]
+                )
+            ),
+            150.0 / 200,
+            accuracy: 1e-9
+        )
+    }
+
+    /// Dragging into a resource the sweep has not measured yet: the slider's own position is the
+    /// only answer available, and it is a reasonable one.
+    func testTheScrubPercentFallsBackForAnUnmeasuredResource() {
+        XCTAssertEqual(
+            ReaderPositionDisplay.scrubPercentFraction(
+                sliderValue: 0.42,
+                draggingTo: locator("/unmeasured.xhtml", progression: 0),
+                pageCount: counted(page: 3, total: 200)
+            ),
+            0.42
+        )
+    }
+
     // MARK: - Waiting for the sweep
 
     func testNothingWaitsWhenNoSweepIsRunning() {

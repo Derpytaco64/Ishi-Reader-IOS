@@ -129,9 +129,12 @@ public final class ReaderViewModel {
     /// reading order.
     private var tracker: DynamicPageCountTracker?
 
-    /// The coarse `positions()` count, which the footer falls back to before a sweep has finished
-    /// and uses for good in scrolled layout.
-    private var totalPositions: Int?
+    /// Every position Readium derived for this book, which is both what the scrub bar navigates by
+    /// and -- as a count -- the coarse total the footer falls back to before a sweep has finished,
+    /// and keeps for good in scrolled layout.
+    private var publicationPositions: [Locator]?
+
+    private var totalPositions: Int? { publicationPositions?.count }
 
     /// Where the sweep's hidden navigators come from. Built alongside the reading navigator, or
     /// injected -- which is what lets the orchestration be tested with no web views at all.
@@ -247,7 +250,7 @@ public final class ReaderViewModel {
         // The coarse count, which the footer shows until a sweep replaces it and keeps for good
         // in scrolled layout. Readium derives it from resource length rather than from layout, so
         // it costs nothing but is only ever an estimate of a page.
-        totalPositions = (try? await publication.positions().get())?.count
+        publicationPositions = try? await publication.positions().get()
 
         let initialLocation = await savedLocation(in: publication)
         currentLocator = initialLocation
@@ -371,7 +374,8 @@ public final class ReaderViewModel {
         returnLocator = nil
         tracker = nil
         pageCount = nil
-        totalPositions = nil
+        publicationPositions = nil
+        scrubFraction = nil
         currentFingerprint = nil
         pageCountsUnavailable = false
         await load()
@@ -390,6 +394,78 @@ public final class ReaderViewModel {
         returnLocator = currentLocator
         isShowingContents = false
         _ = await navigator.go(to: entry.link)
+    }
+
+    // MARK: - Scrubbing
+
+    /// Where the reader has dragged the scrub bar to, or nil when they are not dragging it.
+    ///
+    /// Settable because it is a slider binding. Nil rather than "wherever the book is" so that the
+    /// two states are distinguishable: the label beside the slider shows the page being dragged
+    /// *to* while a drag is in progress, and the page the book is actually on otherwise.
+    public var scrubFraction: Double?
+
+    /// Whether there is anything to scrub through. False until the book is open: Readium's
+    /// position list is what the slider lands on, and a slider that cannot navigate is worse than
+    /// no slider.
+    public var canScrub: Bool {
+        publicationPositions?.isEmpty == false
+    }
+
+    /// Where the slider's thumb sits -- the drag if there is one, otherwise the book's own
+    /// progress.
+    public var scrubValue: Double {
+        scrubFraction ?? min(max(currentLocator?.locations.totalProgression ?? 0, 0), 1)
+    }
+
+    /// The percentage beside the slider, which prefers real pages over the slider's own position
+    /// so it can never disagree with the footer just above it.
+    public var scrubPercentText: String {
+        formatPercent(
+            ReaderPositionDisplay.scrubPercentFraction(
+                sliderValue: scrubValue,
+                draggingTo: scrubFraction.flatMap(scrubTarget(at:)),
+                pageCount: pageCount
+            )
+        )
+    }
+
+    public func scrub(to fraction: Double) {
+        scrubFraction = min(max(fraction, 0), 1)
+    }
+
+    /// Navigates to wherever the reader let go.
+    ///
+    /// On release only, never per tick: each tick would be a navigation, and dragging across a
+    /// book would queue hundreds of them. The same reason Android only navigates in
+    /// `onValueChangeFinished`.
+    ///
+    /// **No return-to-position bar, unlike a jump from the contents panel.** That bar exists for a
+    /// navigation the reader cannot undo by turning back a page; a scrub is a continuous gesture
+    /// they watched the percentage during and can reverse by scrubbing back. Android draws the
+    /// same line -- it records a return point for the contents and annotation panels and not for
+    /// this.
+    public func commitScrub() async {
+        defer { scrubFraction = nil }
+
+        guard let navigator, let fraction = scrubFraction, let target = scrubTarget(at: fraction) else {
+            return
+        }
+        _ = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+    }
+
+    /// The concrete position a fraction of the way through the book.
+    private func scrubTarget(at fraction: Double) -> Locator? {
+        guard
+            let publicationPositions,
+            let index = ReaderPositionDisplay.positionIndex(
+                for: fraction,
+                count: publicationPositions.count
+            )
+        else {
+            return nil
+        }
+        return publicationPositions[index]
     }
 
     /// Back to wherever the last jump started from.
@@ -781,7 +857,7 @@ public extension ReaderViewModel {
         settings: ReaderSettings = ReaderSettings(),
         pageCount: DynamicPageCount? = nil,
         locator: Locator? = nil,
-        totalPositions: Int? = nil
+        positions: [Locator] = []
     ) -> ReaderViewModel {
         let api = APIClient()
         let database = try! IshiDatabase.inMemory()
@@ -804,7 +880,7 @@ public extension ReaderViewModel {
         model.tableOfContents = tableOfContents
         model.pageCount = pageCount
         model.currentLocator = locator
-        model.totalPositions = totalPositions
+        model.publicationPositions = positions.isEmpty ? nil : positions
         if showsReturn {
             model.returnLocator = Locator(
                 href: AnyURL(string: "OEBPS/chapter-1.xhtml")!,

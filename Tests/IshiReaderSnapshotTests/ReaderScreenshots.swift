@@ -209,6 +209,90 @@ final class ReaderScreenshots: XCTestCase {
         )
     }
 
+    // MARK: - The whole chrome
+
+    /// Every bar the reader has, at once: the title bar, the chapter title behind it, the position
+    /// footer, and the scrub bar under that. The one picture where their stacking can be checked,
+    /// and the first where the bottom of the screen has anything in it at all.
+    func testTheFullChrome() throws {
+        try capture(
+            .preview(
+                chapterTitle: "Chapter Seven: The Weight of Small Decisions",
+                settings: ReaderSettings(
+                    showChapterTitle: true,
+                    positionDisplayMode: .pagePercent
+                ),
+                pageCount: Self.measuredBook,
+                locator: Self.somewhereInChapterSeven,
+                positions: [Self.somewhereInChapterSeven]
+            ),
+            named: "Reader-20-FullChrome",
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// The same book with the chrome tapped away, which is how it is read.
+    ///
+    /// This is the picture that checks the claim the layout is built on: the chapter title is at
+    /// the top of the screen rather than where the faded title bar left it, the footer is at the
+    /// bottom rather than held up by a scrub bar that is no longer there, and nothing else is on
+    /// screen at all.
+    func testTheChromeAwayLeavesOnlyThePageFurniture() throws {
+        try capture(
+            .preview(
+                isChromeVisible: false,
+                chapterTitle: "Chapter Seven: The Weight of Small Decisions",
+                settings: ReaderSettings(
+                    showChapterTitle: true,
+                    positionDisplayMode: .pagePercent
+                ),
+                pageCount: Self.measuredBook,
+                locator: Self.somewhereInChapterSeven,
+                positions: [Self.somewhereInChapterSeven]
+            ),
+            named: "Reader-21-ChromeAwayWithFurniture",
+            devices: [.phone]
+        )
+    }
+
+    /// Mid-sweep, with the chrome up: the footer shows a ring where its page numbers will go, and
+    /// the scrub bar is unaffected -- it navigates by Readium's own positions and never waited for
+    /// a measurement.
+    func testTheChromeWhileThePageCountIsBeingMeasured() throws {
+        try capture(
+            .preview(
+                chapterTitle: "Chapter Seven: The Weight of Small Decisions",
+                settings: ReaderSettings(
+                    showChapterTitle: true,
+                    positionDisplayMode: .pagePercent
+                ),
+                pageCount: DynamicPageCount(isLoading: true, loadingProgress: 0.38),
+                locator: Self.somewhereInChapterSeven,
+                positions: [Self.somewhereInChapterSeven]
+            ),
+            named: "Reader-22-ChromeWhileMeasuring",
+            devices: [.phone]
+        )
+    }
+
+    /// A book whose sweep has finished, in the shape the footer reads it.
+    private static let measuredBook = DynamicPageCount(
+        isLoading: false,
+        currentPage: 206,
+        totalPages: 272,
+        currentChapterPage: 4,
+        currentChapterTotalPages: 12
+    )
+
+    /// Three quarters of the way in, which is where the page numbers above say it is -- the thumb
+    /// and the label are driven by different measures and a screenshot where they disagreed by
+    /// half the book would read as a fault rather than as the design.
+    private static let somewhereInChapterSeven = Locator(
+        href: AnyURL(string: "OEBPS/chapter-7.xhtml")!,
+        mediaType: .xhtml,
+        locations: Locator.Locations(progression: 0.3, totalProgression: 0.75, position: 206)
+    )
+
     private func captureSettings(
         _ settings: ReaderSettings,
         named name: String,

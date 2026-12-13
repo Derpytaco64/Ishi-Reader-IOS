@@ -136,7 +136,51 @@ struct ReaderContent: View {
                 ReaderPositionBar(footer: model.footer, colors: pageColors)
                     .allowsHitTesting(false)
             }
+
+            // Added and removed rather than faded like the title bar, so the footer above sits at
+            // the bottom of the screen when the chrome is away and rides up over this when it is
+            // not -- which is the same stacking Android has, and the alternative is a bar covering
+            // the page numbers.
+            if model.isChromeVisible, model.canScrub { scrubBar }
         }
+    }
+
+    /// Drag to anywhere in the book.
+    ///
+    /// On the app's chrome surface rather than the reader's colours, unlike the two bars above it:
+    /// this is a control, not page furniture. Android makes the same distinction for a sharper
+    /// reason -- a reading theme's text colour is tuned to sit on that theme's background and can
+    /// wash out entirely against the chrome.
+    private var scrubBar: some View {
+        HStack(spacing: 8) {
+            Slider(
+                value: Binding(
+                    get: { model.scrubValue },
+                    set: { model.scrub(to: $0) }
+                ),
+                in: 0 ... 1,
+                onEditingChanged: { isEditing in
+                    // Only on release. Navigating per tick would queue a jump for every pixel of
+                    // the drag.
+                    if !isEditing {
+                        Task { await model.commitScrub() }
+                    }
+                }
+            )
+            .tint(IshiTheme.accent(settings.accentColor))
+
+            Text(model.scrubPercentText)
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+                // Fixed, because the text is 4 characters at 9% and 6 at 100%: left to size
+                // itself, it would shorten the slider as the reader dragged towards the end of
+                // the book, moving the thumb out from under their finger.
+                .frame(minWidth: 52, alignment: .trailing)
+        }
+        .foregroundStyle(IshiTheme.onSurface)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+        .background(.bar)
     }
 
     private var topBar: some View {

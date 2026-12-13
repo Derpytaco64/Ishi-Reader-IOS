@@ -255,6 +255,50 @@ public enum ReaderPositionDisplay {
         )
     }
 
+    // MARK: - The scrub bar
+
+    /// Which of the book's positions a scrub fraction lands on.
+    ///
+    /// Navigation by scrub stays on the coarse `positions()` list rather than on real pages, and
+    /// deliberately: those locators are concrete and already resolved, where a real page number
+    /// would have to be turned back into one. The *label* beside the slider is the part that uses
+    /// real pages -- see ``scrubPercentFraction(sliderValue:draggingTo:pageCount:)``.
+    public static func positionIndex(for fraction: Double, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        let index = Int((min(max(fraction, 0), 1) * Double(count - 1)).rounded())
+        return min(max(index, 0), count - 1)
+    }
+
+    /// The percentage shown beside the scrub bar.
+    ///
+    /// Prefers the same page-based figure the footer and the library screen show, so that dragging
+    /// the slider never produces a number that disagrees with the one just above it. Falls back to
+    /// the slider's own position -- which is `totalProgression` -- when there is no page count to
+    /// do better with.
+    ///
+    /// `locator` is the position being dragged *to*, and is nil when the reader is not dragging:
+    /// mid-drag there is no viewport report to update the live page from, since nothing has
+    /// navigated yet, so the previewed page has to be resolved from the locator the release would
+    /// land on. Letting it fall back to the live page instead would freeze the number at wherever
+    /// the reader started dragging from.
+    public static func scrubPercentFraction(
+        sliderValue: Double,
+        draggingTo locator: Locator?,
+        pageCount: DynamicPageCount?
+    ) -> Double {
+        guard let pageCount, let total = pageCount.totalPages, total > 0 else { return sliderValue }
+
+        let page: Int?
+        if let locator {
+            page = pageCount.page(for: locator)
+        } else {
+            page = pageCount.currentPage
+        }
+
+        guard let page else { return sliderValue }
+        return Double(page) / Double(total)
+    }
+
     // MARK: - Waiting for the sweep
 
     /// Whether the footer should show a spinner in place of a page number because the sweep is

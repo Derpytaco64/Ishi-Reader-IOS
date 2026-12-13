@@ -459,4 +459,76 @@ final class ReaderViewModelTests: XCTestCase {
         XCTAssertNil(model.navigator)
         XCTAssertEqual(ReaderPreferencesStore(defaults: defaults).settings().fontSize, 1.3)
     }
+
+    // MARK: - Scrubbing
+
+    /// A slider that cannot navigate is worse than no slider, so it stays away until Readium's
+    /// position list exists.
+    func testThereIsNothingToScrubBeforeTheBookIsOpen() {
+        XCTAssertFalse(model.canScrub)
+    }
+
+    func testAnOpenBookCanBeScrubbed() async throws {
+        try serveMinimalEPUB()
+
+        await model.load()
+
+        XCTAssertTrue(model.canScrub)
+    }
+
+    func testTheThumbFollowsTheDrag() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+
+        model.scrub(to: 0.75)
+
+        XCTAssertEqual(model.scrubValue, 0.75)
+    }
+
+    func testADragOutsideTheTrackIsClamped() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+
+        model.scrub(to: 1.4)
+        XCTAssertEqual(model.scrubValue, 1)
+
+        model.scrub(to: -0.2)
+        XCTAssertEqual(model.scrubValue, 0)
+    }
+
+    /// Releasing navigates and hands the thumb back to the book, so it tracks reading again
+    /// rather than staying where it was left.
+    func testReleasingTheScrubBarNavigatesAndLetsGo() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        model.scrub(to: 1)
+
+        await model.commitScrub()
+
+        XCTAssertNil(model.scrubFraction)
+    }
+
+    /// A scrub leaves no return bar. That bar is for a navigation the reader cannot undo by
+    /// turning back a page; a scrub is a gesture they can simply reverse -- and Android draws the
+    /// same line, recording a return point for the contents and annotation panels only.
+    func testAScrubLeavesNoReturnBar() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        model.scrub(to: 0.9)
+
+        await model.commitScrub()
+
+        XCTAssertNil(model.returnLocator)
+    }
+
+    /// A release with no drag behind it -- a tap on the thumb, say -- must not navigate anywhere.
+    func testReleasingWithoutDraggingDoesNothing() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+
+        await model.commitScrub()
+
+        XCTAssertNil(model.scrubFraction)
+        XCTAssertNil(model.returnLocator)
+    }
 }

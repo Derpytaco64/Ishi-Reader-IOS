@@ -313,7 +313,8 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3g-3 | The sweeper: orchestration (a), hidden navigators (b) | done | |
 | 3g-4a | What the footer says: the position model and its arithmetic | done (`70fa7e0`) |
 | 3g-4b | The two page overlays, and the Display settings rows | done (`306d29c`) |
-| 3g-4c | Wiring the sweep and the footer to the reader, and "Recalculate Page Numbers" | |
+| 3g-4c | Wiring the sweep and the footer to the reader, and "Recalculate Page Numbers" | done (`b5c5dc1`) |
+| 3h | The chapter scrub bar, the last piece of Android's reader chrome | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
 the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
