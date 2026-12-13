@@ -212,6 +212,15 @@ the website's own `shelfIcons.ts`, checked identical icon-for-icon and label-for
 before committing. These strings are what gets stored, so a shelf created on one client has to
 show the same icon on the other.
 
+**11. Learning a position is not reading a book.** `/api/userdata/position` answers with the
+locator and no time of its own, so adopting the server's position has nothing truthful to stamp
+`updatedAtMillis` with. Writing "now" is the same reshuffling bug the no-change guard was added
+for, one step earlier: on a first sighting there is no local row to compare against, so a fresh
+install would mark every previously-read book as read today and Continue Reading would come out in
+whatever order the per-book checks finished in. An adopted row keeps this device's own read time,
+or 0 when it has none, and Home falls back to the server's `lastReadAt`. The symptom that found it
+was a dismissal being stored at the wall clock rather than at the time the book was read.
+
 ### Platform divergences accepted this phase
 
 | Android | iOS | Why |

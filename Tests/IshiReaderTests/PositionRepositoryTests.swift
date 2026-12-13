@@ -196,6 +196,23 @@ final class PositionRepositoryTests: XCTestCase {
         XCTAssertEqual(record.updatedAtMillis, yesterday, "an identical position is not a read event")
     }
 
+    /// The same bug one step earlier. On a *first* sighting there is no local row for the guard
+    /// above to compare against, and the server's answer carries no time of its own, so an adopted
+    /// position must not claim this device read the book just now -- otherwise a fresh install
+    /// stamps every previously-read book "read today" and Home's ordering becomes whatever order
+    /// these per-book checks happened to finish in.
+    func testAFirstAdoptionDoesNotClaimThisDeviceJustReadIt() async throws {
+        stubPosition(StubURLProtocol.ok(locatorJSON(0.75)))
+
+        await repository.reconcile(manifestURL: manifestURL)
+
+        let record = try XCTUnwrap(try storedRecord())
+        XCTAssertEqual(record.updatedAtMillis, 0, "this device has no read time for it, and the server offers none")
+
+        let timestamps = await repository.localLastReadTimestamps()
+        XCTAssertEqual(timestamps[manifestURL], 0, "so Home falls back to the server's lastReadAt")
+    }
+
     func testABookNeverReadAnywhereStaysAbsent() async throws {
         stubPosition(StubURLProtocol.ok("{}"))
 

@@ -223,7 +223,21 @@ public actor PositionRepository {
         // "last read" having jumped to whatever happened to be checked most recently.
         guard let serverLocator = response.locator, serverLocator != local?.locator else { return true }
 
-        await write(PositionRecord.saving(manifestUrl: manifestURL, locator: serverLocator, pendingSync: false))
+        // Kept at this device's own read time -- 0 when it has never read the book -- rather than
+        // stamped "now". `/api/userdata/position` answers with the locator alone and no time of
+        // its own, and `localLastReadTimestamps` means "when *this device* last saved a position",
+        // which Home takes the later of against the server's `lastReadAt`. Stamping "now" here is
+        // the same bug as the guard above, one step earlier: on a first sighting there is no local
+        // row to compare against, so a fresh install would mark every previously-read book as read
+        // today and Continue Reading would come out in whatever order these checks finished in.
+        await write(
+            PositionRecord.saving(
+                manifestUrl: manifestURL,
+                locator: serverLocator,
+                pendingSync: false,
+                at: local?.updatedAtMillis ?? 0
+            )
+        )
         return true
     }
 
