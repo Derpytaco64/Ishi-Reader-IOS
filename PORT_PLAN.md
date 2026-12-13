@@ -243,6 +243,24 @@ into `Tools/verify-bundle.sh`, which `check` and `release` now both run over the
 invariant only one of them enforces is an invariant that stops holding in the artifact people
 install.
 
+**14. The screenshots were pictures of nothing, and CI called them green.** This is the worst
+defect of the phase, because the artifact it produced is the project's only substitute for
+looking at a screen. `ImageRenderer` renders SwiftUI's own drawing with no UIKit host, so every
+view SwiftUI builds out of a UIKit controller -- `NavigationStack`, `List`, `TabView`, the
+searchable bar -- was replaced by UIKit's unsupported-content placeholder: a `systemYellow` field
+behind a red no-entry sign. 176 of the 228 images in the Phase 2 run were byte-identical copies
+of it, differing only by device size, and the eight Login images were a flat background. The
+blankness guard that was supposed to catch exactly this counted about fifty distinct colours in
+the placeholder (antialiasing on a red curve) and passed it.
+
+The harness now hosts the view in a real `UIWindow` and draws that, with `drawHierarchy` first
+and `layer.render` as the fallback when the window is larger than the simulator's display, and it
+fails on a frame that is mostly placeholder yellow as well as on a flat one. Two lessons worth
+keeping separately: a verifier that only knows one way of being wrong will certify the next one,
+and *a tool's failure mode is part of its contract* -- `ImageRenderer` not rendering UIKit-backed
+content is documented behaviour, and finding 5 above (it runs neither `.task` nor `onAppear`) was
+half of the same fact arriving earlier without being followed up.
+
 ### Platform divergences accepted this phase
 
 | Android | iOS | Why |

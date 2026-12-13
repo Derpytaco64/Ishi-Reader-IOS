@@ -10,9 +10,18 @@ import UIKit
 /// ("Replacing the Mac").
 ///
 /// It is a *generator*, not a regression test -- it does not compare against committed baselines,
-/// so an intentional UI change never breaks CI. It does, however, fail loudly on a blank render.
-/// The first version of this harness used `UIWindow.drawHierarchy` and silently produced blank
-/// white PNGs while CI reported success, which is worse than having no screenshots at all.
+/// so an intentional UI change never breaks CI. It does, however, fail loudly when a render is
+/// not a picture of the app, because a harness that quietly produces plausible-looking rubbish is
+/// worse than having no screenshots at all. Both ways that has happened are now guarded:
+///
+/// 1. The first harness used `UIWindow.drawHierarchy` and wrote blank white PNGs while CI went
+///    green. Hence the flatness check.
+/// 2. The second used `ImageRenderer`, which cannot host the UIKit-backed views SwiftUI builds
+///    `NavigationStack` and `List` from. UIKit substitutes a yellow field with a red no-entry
+///    sign -- about fifty distinct colours once antialiased, so the flatness check passed it.
+///    Every Phase 2 screen was recorded as "rendered" when 176 of the 228 images were the same
+///    picture of that placeholder. Hence `placeholderShare`, and hence rendering through a real
+///    window again, properly this time.
 enum ScreenshotHarness {
 
     /// Logical sizes, in points. `TARGETED_DEVICE_FAMILY` is "1,2", so layouts need checking on a
@@ -29,10 +38,21 @@ enum ScreenshotHarness {
             case .pad: return CGSize(width: 820, height: 1180)
             }
         }
+
+        /// An iPad in portrait is regular in both axes, which is what makes the adaptive grids and
+        /// the form layouts differ there. A window built here has no scene traits worth
+        /// inheriting, so saying so explicitly is the only way these are not all phones.
+        var sizeClasses: (horizontal: UIUserInterfaceSizeClass, vertical: UIUserInterfaceSizeClass) {
+            self == .pad ? (.regular, .regular) : (.compact, .regular)
+        }
     }
 
     enum Appearance: String, CaseIterable {
         case dark, light
+
+        var interfaceStyle: UIUserInterfaceStyle {
+            self == .dark ? .dark : .light
+        }
 
         var colorScheme: ColorScheme {
             self == .dark ? .dark : .light
@@ -59,20 +79,13 @@ enum ScreenshotHarness {
                 let label = "\(name) [\(device.rawValue)/\(appearance.rawValue)]"
 
                 let image = try XCTUnwrap(
-                    render(view, size: device.size, appearance: appearance),
-                    "ImageRenderer produced no image for \(label)",
+                    render(view, device: device, appearance: appearance),
+                    "produced no image for \(label)",
                     file: file, line: line
                 )
-
-                // The guard that matters. A flat image means the view rendered as nothing, and
-                // without it CI goes green while every artifact is a blank rectangle.
-                let colours = distinctColourCount(image)
-                XCTAssertGreaterThan(
-                    colours, 2,
-                    "\(label) rendered blank (\(colours) distinct colour(s)) -- the view produced "
-                    + "no visible content, not a styling problem",
-                    file: file, line: line
-                )
+                if let problem = problem(with: image) {
+                    XCTFail("\(label) \(problem)", file: file, line: line)
+                }
 
                 let data = try XCTUnwrap(image.pngData(), "PNG encoding failed for \(label)",
                                          file: file, line: line)
@@ -80,7 +93,6 @@ enum ScreenshotHarness {
                     "\(name)_\(device.rawValue)_\(appearance.rawValue).png"
                 )
                 try data.write(to: url)
-                print("[screenshot] \(url.lastPathComponent) — \(data.count) bytes, \(colours)+ colours")
             }
         }
     }
@@ -91,60 +103,167 @@ enum ScreenshotHarness {
             .appendingPathComponent("__Screenshots__")
     }
 
-    /// `ImageRenderer` rather than a UIWindow: it renders SwiftUI content directly with no window,
-    /// no scene and no screen involved, which is what makes rendering three device sizes from one
-    /// simulator possible. The trade-off is that it does not render `UIViewRepresentable` content
-    /// faithfully -- when the Readium navigator arrives in Phase 3, that screen will need a
-    /// window-based path of its own.
-    @MainActor
-    private static func render<V: View>(_ view: V, size: CGSize, appearance: Appearance) -> UIImage? {
-        let content = view
-            .frame(width: size.width, height: size.height)
-            // `.preferredColorScheme` is a window-level modifier and has no effect here, so the
-            // scheme has to be forced through the environment instead.
-            .environment(\.colorScheme, appearance.colorScheme)
+    // MARK: - Rendering
 
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2 // legible artifacts without tripling their size
-        renderer.proposedSize = ProposedViewSize(size)
-        return renderer.uiImage
+    /// Hosts the view in a real `UIWindow` and draws that.
+    ///
+    /// `ImageRenderer` is the obvious tool and the wrong one: it renders SwiftUI's own drawing
+    /// directly, with no UIKit host, so anything SwiftUI implements by wrapping a UIKit controller
+    /// -- `NavigationStack`, `List`, `TabView`, the searchable bar -- is replaced by the
+    /// unsupported-content placeholder. That is most of this app's screens.
+    ///
+    /// Two draw paths, tried in that order. `drawHierarchy(afterScreenUpdates:)` goes through the
+    /// render server and is the only one that draws materials and blurs faithfully, but it
+    /// composites against the simulator's actual display, so a window larger than that display
+    /// (the iPad size, on an iPhone simulator) can come back clipped or empty. `layer.render` has
+    /// no screen involvement and no such limit, at the cost of flattening visual-effect views.
+    /// Taking the first result that passes the same checks the caller asserts on uses the
+    /// faithful path wherever it works and the honest one wherever it does not.
+    @MainActor
+    private static func render<V: View>(_ view: V, device: Device, appearance: Appearance) -> UIImage? {
+        let size = device.size
+        let bounds = CGRect(origin: .zero, size: size)
+
+        let controller = UIHostingController(
+            rootView: view
+                .frame(width: size.width, height: size.height)
+                // Belt and braces with the window's own style, so a view reading `colorScheme`
+                // from the environment and one reading the trait collection agree.
+                .environment(\.colorScheme, appearance.colorScheme)
+        )
+        controller.view.frame = bounds
+        controller.overrideUserInterfaceStyle = appearance.interfaceStyle
+        controller.traitOverrides.horizontalSizeClass = device.sizeClasses.horizontal
+        controller.traitOverrides.verticalSizeClass = device.sizeClasses.vertical
+
+        let window = makeWindow(bounds: bounds)
+        window.overrideUserInterfaceStyle = appearance.interfaceStyle
+        window.rootViewController = controller
+        window.isHidden = false
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        // UIKit-backed content does not finish laying out inside `layoutIfNeeded`: a list's cells
+        // and a navigation bar's title are produced on a later turn of the run loop. Without this
+        // the window is correctly sized and empty.
+        UIView.setAnimationsEnabled(false)
+        window.setNeedsLayout()
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        UIView.setAnimationsEnabled(true)
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 2 // legible artifacts without tripling their size
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+
+        let composited = renderer.image { _ in
+            // Its Bool result only reports that the request was made, not that anything landed in
+            // the context, so the image itself is what gets judged below.
+            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        if problem(with: composited) == nil { return composited }
+
+        return renderer.image { context in
+            window.layer.render(in: context.cgContext)
+        }
     }
 
-    /// Cheap blankness probe: how many distinct pixel values appear in a strided sample. Exact
-    /// values do not matter, only that there is more than a flat fill. Bails out early once the
-    /// image is obviously non-trivial.
-    private static func distinctColourCount(_ image: UIImage, stride sampleStride: Int = 16) -> Int {
-        guard let cg = image.cgImage else { return 0 }
-        let width = cg.width, height = cg.height
-        let bytesPerPixel = 4
-        let bytesPerRow = width * bytesPerPixel
-        var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
+    /// Attached to the running app's scene where there is one, so the window inherits a real
+    /// environment rather than being an orphan UIKit declines to draw.
+    @MainActor
+    private static func makeWindow(bounds: CGRect) -> UIWindow {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
 
-        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(
-                data: buffer.baseAddress,
-                width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: bytesPerRow,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return false }
-            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: bounds)
+        window.frame = bounds
+        return window
+    }
+
+    // MARK: - Is this a picture of the app?
+
+    /// Nil when the image looks like a screen, otherwise what is wrong with it.
+    private static func problem(with image: UIImage) -> String? {
+        guard let sample = Sample(image) else { return "could not be read back as a bitmap" }
+
+        if sample.distinctColours <= 2 {
+            return "rendered blank (\(sample.distinctColours) distinct colour(s)) -- the view "
+                + "produced no visible content, not a styling problem"
         }
-        guard drawn else { return 0 }
+        if sample.placeholderShare > 0.4 {
+            return "is UIKit's unsupported-content placeholder (a yellow field behind a red "
+                + "no-entry sign) over \(Int(sample.placeholderShare * 100))% of the frame -- the "
+                + "view could not be hosted in this context, so none of the app was drawn"
+        }
+        return nil
+    }
 
-        var seen = Set<UInt32>()
-        for y in Swift.stride(from: 0, to: height, by: sampleStride) {
-            for x in Swift.stride(from: 0, to: width, by: sampleStride) {
-                let offset = y * bytesPerRow + x * bytesPerPixel
-                let value = (UInt32(pixels[offset]) << 24)
-                    | (UInt32(pixels[offset + 1]) << 16)
-                    | (UInt32(pixels[offset + 2]) << 8)
-                    | UInt32(pixels[offset + 3])
-                seen.insert(value)
-                if seen.count > 64 { return seen.count }
+    /// A strided read of an image's pixels. Exact values do not matter, only whether there is more
+    /// than a flat fill and whether most of the frame is the one colour that means "not drawn".
+    private struct Sample {
+        /// `systemYellow`, the field UIKit fills when it cannot snapshot a view's content.
+        private static let placeholderField: (r: UInt8, g: UInt8, b: UInt8) = (255, 204, 0)
+
+        let distinctColours: Int
+        let placeholderShare: Double
+
+        init?(_ image: UIImage, stride sampleStride: Int = 16) {
+            guard let cg = image.cgImage else { return nil }
+            let width = cg.width, height = cg.height
+            let bytesPerPixel = 4
+            let bytesPerRow = width * bytesPerPixel
+            var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
+
+            let drawn: Bool = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(
+                    data: buffer.baseAddress,
+                    width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return false }
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
             }
+            guard drawn else { return nil }
+
+            var seen = Set<UInt32>()
+            var sampled = 0
+            var placeholder = 0
+            for y in Swift.stride(from: 0, to: height, by: sampleStride) {
+                for x in Swift.stride(from: 0, to: width, by: sampleStride) {
+                    let offset = y * bytesPerRow + x * bytesPerPixel
+                    let red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2]
+                    sampled += 1
+                    if Self.isPlaceholderField(red, green, blue) { placeholder += 1 }
+                    // Capped: past this the image is plainly not a flat fill, and the set is only
+                    // ever asked whether it is tiny.
+                    if seen.count <= 64 {
+                        seen.insert(
+                            (UInt32(red) << 24) | (UInt32(green) << 16) | (UInt32(blue) << 8)
+                                | UInt32(pixels[offset + 3])
+                        )
+                    }
+                }
+            }
+            distinctColours = seen.count
+            placeholderShare = sampled == 0 ? 0 : Double(placeholder) / Double(sampled)
         }
-        return seen.count
+
+        /// Tolerant by a few levels for antialiasing and colour-space rounding, but far tighter
+        /// than any background this app uses -- the gold accent tints text and controls, it is
+        /// never a full-bleed fill.
+        private static func isPlaceholderField(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> Bool {
+            func near(_ value: UInt8, _ target: UInt8) -> Bool {
+                abs(Int(value) - Int(target)) <= 3
+            }
+            return near(red, placeholderField.r)
+                && near(green, placeholderField.g)
+                && near(blue, placeholderField.b)
+        }
     }
 }
