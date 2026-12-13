@@ -305,8 +305,8 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3a | Pin Readium, and prove it parses an EPUB | done (`2c40335`) |
 | 3b | Download a book and open it as a `Publication` | done (`c76ed59`) |
 | 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | done |
-| 3d | Position save/restore and the return-to-position bar | |
-| 3e | TOC panel with chapter titles | |
+| 3d | Position save/restore, with cross-platform locator resolution | |
+| 3e | TOC panel with chapter titles, and the return-to-position bar | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
 | 3g | Dynamic page count and the exact-page sweeper | |
 
@@ -315,6 +315,12 @@ the bundled Go Readium server only serves an exploded web publication and has no
 original bytes at all, which is why Ishi-Read's Next.js app grew `/api/books/download` — a route
 that exists *for the Android client* and says so in its own comment. Android started on the
 remote-manifest path and moved off it; iOS starts where Android ended up.
+
+**The return-to-position bar belongs to 3e, not 3d.** The phase table had it beside position
+save/restore, which reads as a "resume where you left off" affordance. Android's own comment
+settles otherwise: it mirrors the website's `returnLocator`, is set *right before jumping to an
+annotation from the panel*, and is cleared once used. It is an undo for a jump, so it needs
+something that jumps first -- the TOC in 3e, and the annotations panel in Phase 4.
 
 ### Things worth recording
 
@@ -373,7 +379,18 @@ the states that are real SwiftUI — opening, a long title truncating beside the
 both failure messages, and the chrome hidden — and the typeset page is a device check, listed as
 one in Verification.
 
-**24. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**24. `.frame(width:)` plus `.aspectRatio(_:contentMode: .fit)` is not a fixed box, and the book
+detail header had been wrong since Phase 2.** The aspect-ratio modifier sits *outside* the fixed
+frame, so all it can do is reshape the proposal the frame then ignores for width and has no
+opinion about for height. The cover therefore stretched to whatever height the text column beside
+it happened to be: 120x259 for a book with only a title, and an audiobook's supposedly square art
+came out portrait. `BookCoverCard` gets away with the identical pair only because its frame is
+`maxWidth: .infinity` and can accept the reshaped proposal, and the series fan only because its
+container's height is fixed. Fixed by giving both dimensions. Found by looking at the Phase 3
+screenshots, not by any test -- the third time this phase's "look at it" step has paid for itself,
+and the second time (after the fan) that derived geometry beat a ratio.
+
+**25. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it

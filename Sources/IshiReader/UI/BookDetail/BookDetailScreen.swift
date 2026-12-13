@@ -72,13 +72,24 @@ struct BookDetailContent: View {
 
     // MARK: - Header
 
+    /// Audiobook art is square, like an album cover, rather than the portrait 2:3 book jacket
+    /// everything else uses.
+    private static let coverWidth: CGFloat = 120
+    private var coverHeight: CGFloat {
+        book.isAudiobook ? Self.coverWidth : Self.coverWidth * 3 / 2
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
+            // Both dimensions, not a width plus an aspect ratio. `.frame(width:)` fixes only the
+            // width, and a following `.aspectRatio(_:contentMode: .fit)` sits *outside* that
+            // frame -- all it can do is reshape the proposal the frame then ignores, so the cover
+            // stretched to whatever height the text column beside it happened to be. Every
+            // screenshot of this screen had a cover of a different shape, and an audiobook's was
+            // portrait rather than square. `BookCoverCard` gets away with the same pair only
+            // because its frame is `maxWidth: .infinity` and can accept the reshaped proposal.
             CoverImage(url: model.coverURL, title: book.title, isAudiobook: book.isAudiobook)
-                .frame(width: 120)
-                // Audiobook art is square, like an album cover, rather than the portrait 2:3
-                // book jacket everything else uses.
-                .aspectRatio(book.isAudiobook ? 1 : 2.0 / 3.0, contentMode: .fit)
+                .frame(width: Self.coverWidth, height: coverHeight)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.title)
