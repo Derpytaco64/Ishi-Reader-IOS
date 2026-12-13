@@ -12,7 +12,10 @@ public struct ReaderScreen: View {
     }
 
     public var body: some View {
-        ReaderContent(model: model, onClose: onClose)
+        // Closing waits for the position writes to land first. Without it, shutting the reader on
+        // the page just turned can outrun the save of that page, and the book reopens one page
+        // back -- the single most noticeable way a reader can feel broken.
+        ReaderContent(model: model, onClose: { Task { await model.flushSaves(); onClose() } })
             .task { await model.load() }
     }
 }

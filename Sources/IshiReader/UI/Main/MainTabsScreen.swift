@@ -145,7 +145,8 @@ public struct MainTabsScreen: View {
             ReaderScreen(
                 model: ReaderViewModel(
                     book: book,
-                    loader: PublicationLoader(downloads: environment.downloads)
+                    loader: PublicationLoader(downloads: environment.downloads),
+                    positions: environment.positions
                 ),
                 onClose: { readingBook = nil }
             )

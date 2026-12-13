@@ -305,7 +305,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3a | Pin Readium, and prove it parses an EPUB | done (`2c40335`) |
 | 3b | Download a book and open it as a `Publication` | done (`c76ed59`) |
 | 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | done |
-| 3d | Position save/restore, with cross-platform locator resolution | |
+| 3d | Position save/restore, with cross-platform locator resolution | done | |
 | 3e | TOC panel with chapter titles, and the return-to-position bar | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
 | 3g | Dynamic page count and the exact-page sweeper | |
@@ -390,7 +390,38 @@ container's height is fixed. Fixed by giving both dimensions. Found by looking a
 screenshots, not by any test -- the third time this phase's "look at it" step has paid for itself,
 and the second time (after the fan) that derived geometry beat a ratio.
 
-**25. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**25. A saved locator's href is not a key other clients can be trusted to agree on.** The
+website's own reader says so at length, and iOS is in exactly Android's position: this app opens a
+book from its own downloaded file, parsed by the Swift toolkit's archive reader, while the website
+reads the manifest the Go Readium server generates from those same bytes. Two independent parsers
+of one file can name the same resource differently while both agreeing on its numeric
+`locations.position`, which they derive from reading order alone. So a stored position is resolved
+before it ever reaches the navigator -- `publication.locate` first (href as-is, else closest by
+`totalProgression`), then this app's own lookup by position number, then nil and start at the
+beginning. The failure being avoided is known rather than hypothetical: on the website an unknown
+href threw three layers down and left the reader stuck on the cover with no error.
+
+**26. Two `JSONValue` types, and the bridge between them is serialized JSON.** Readium 3.11
+replaced `Any` with its own type-safe `JSONValue` throughout, and this app has had one since Phase
+1. Inside the app module the bare name resolves to the app's, so Readium's gets spelled out. They
+are converted through `Data` rather than mapped case by case: JSON is the format the position
+actually travels in -- the server stores whatever the first client wrote and hands it back
+unexamined -- so a round trip through it is the thing worth being faithful to, where a hand-written
+mapping would be a second implementation of the same format, free to disagree with the first. The
+read side tries the modern parse and then `legacyJSONString`, which is the only path that accepts
+the absolute hrefs older writers produced.
+
+**27. `getOrNil()` is not public API.** It reads like one -- the toolkit uses it on every
+`ReadResult` in its own sources -- but it lives in `ReadiumInternal`. `try? await ….get()` is the
+public equivalent.
+
+**28. Closing the reader waits for the position writes.** Saves are serialised through a chained
+task so two page turns cannot race to be the last writer, and the close button awaits that chain
+before dismissing. Without the barrier, shutting the reader on the page just turned can outrun the
+save of that page, and the book reopens one page back -- the single most noticeable way a reader
+can feel broken.
+
+**29. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it

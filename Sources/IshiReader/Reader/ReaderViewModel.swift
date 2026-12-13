@@ -39,6 +39,7 @@ public final class ReaderViewModel {
     public private(set) var isChromeVisible = true
 
     private let loader: PublicationLoader
+    private let positions: PositionRepository
 
     /// Held for 3e (the TOC reads `tableOfContents`) and because the navigator is given the
     /// publication rather than taking ownership of it.
@@ -49,9 +50,17 @@ public final class ReaderViewModel {
     /// they were added, and one that handles an event cancels it for the rest.
     private var pageTurns: DirectionalNavigationAdapter?
 
-    public init(book: Book, loader: PublicationLoader) {
+    /// Serialises the saves so page turns cannot land out of order.
+    ///
+    /// Each one is a SQLite write behind an actor, and a locator change can arrive while the
+    /// previous save is still in flight. Two unordered tasks would race to be the last writer,
+    /// and the loser would be the page the reader is actually on.
+    private var lastSave: Task<Void, Never>?
+
+    public init(book: Book, loader: PublicationLoader, positions: PositionRepository) {
         self.book = book
         self.loader = loader
+        self.positions = positions
     }
 
     /// Fetches the book if this device does not have it, parses it, and builds the navigator.
@@ -76,6 +85,8 @@ public final class ReaderViewModel {
         }
         self.publication = publication
 
+        let initialLocation = await savedLocation(in: publication)
+
         do {
             // Default preferences and default content insets. The insets matter: Readium's own
             // defaults (34pt compact, 62pt regular) already include the safe area and are
@@ -83,9 +94,10 @@ public final class ReaderViewModel {
             // overriding them is how a reader ends up with a jump on every tap.
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
-                initialLocation: nil, // 3d: the saved position goes here.
+                initialLocation: initialLocation,
                 config: EPUBNavigatorViewController.Configuration()
             )
+            navigator.delegate = self
 
             let pageTurns = DirectionalNavigationAdapter()
             pageTurns.bind(to: navigator)
@@ -116,6 +128,68 @@ public final class ReaderViewModel {
     public func toggleChrome() {
         isChromeVisible.toggle()
     }
+
+    // MARK: - Position
+
+    /// Where this book was last left off, resolved against this copy of it.
+    ///
+    /// `position(manifestURL:)` reconciles with the server first, so a page turned on the website
+    /// or on the Android app is where this opens -- on the *first* open, not the second. It is
+    /// time-boxed and local-first, so an unreachable server just means the local row wins.
+    private func savedLocation(in publication: Publication) async -> Locator? {
+        guard let stored = await positions.position(manifestURL: book.manifestURL) else {
+            return nil
+        }
+        guard let locator = LocatorBridge.locator(from: stored) else {
+            Log.reader.error("a stored position could not be read as a locator")
+            return nil
+        }
+        return await LocatorBridge.resolve(locator, in: publication)
+    }
+
+    /// Saves every page turn, as Android does.
+    ///
+    /// Not debounced. `savePosition` is local-first -- one SQLite row, marked for the next sync,
+    /// never waiting on the network -- and the cost of a dropped save is the thing this feature
+    /// exists to prevent. The outbox drain is what batches the network side, in Phase 5.
+    private func save(_ locator: Locator) {
+        guard let json = LocatorBridge.json(from: locator) else { return }
+
+        let previous = lastSave
+        let manifestURL = book.manifestURL
+        lastSave = Task { [positions] in
+            await previous?.value
+            await positions.savePosition(manifestURL: manifestURL, locator: json)
+        }
+    }
+
+    /// Lets the screen wait for the writes before it goes away. Without it, closing the reader on
+    /// the page just turned can outrun the save of that page.
+    public func flushSaves() async {
+        await lastSave?.value
+    }
+}
+
+// MARK: - Navigator delegate
+
+/// Only two of these are implemented. Every other requirement across `EPUBNavigatorDelegate` and
+/// the three protocols it refines has a default -- except `presentError`, which does not and so
+/// has to be written out even though its one case cannot arise here.
+extension ReaderViewModel: EPUBNavigatorDelegate {
+
+    /// Every page turn, every jump, and the initial location once it has settled. This is the
+    /// callback the toolkit's own documentation points at for saving the last read page.
+    public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        save(locator)
+    }
+
+    /// `NavigatorError` has exactly one case, `copyForbidden`, raised when a DRM licence refuses a
+    /// copy. Ishi-Read serves a user their own unprotected files, so there is nothing to show --
+    /// but the protocol has no default for this one, and swallowing it silently without saying
+    /// why would read as an oversight.
+    public func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
+        Log.reader.error("navigator error: \(String(describing: error), privacy: .public)")
+    }
 }
 
 #if DEBUG
@@ -130,9 +204,11 @@ public extension ReaderViewModel {
         isChromeVisible: Bool = true
     ) -> ReaderViewModel {
         let api = APIClient()
+        let database = try! IshiDatabase.inMemory()
         let model = ReaderViewModel(
             book: book,
-            loader: PublicationLoader(downloads: BookDownloadRepository(api: api))
+            loader: PublicationLoader(downloads: BookDownloadRepository(api: api)),
+            positions: PositionRepository(api: api, database: database)
         )
         model.isLoading = isLoading
         model.errorMessage = errorMessage
