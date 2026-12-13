@@ -479,7 +479,7 @@ public final class ReaderViewModel {
     private func resolvePageCounts(fingerprint: String, size: CGSize) async {
         guard let publication, let tracker, let staging else { return }
 
-        let key = await pageCounts.cacheKey(
+        let key = ExactPageCountRepository.cacheKey(
             manifestURL: book.manifestURL,
             fingerprint: fingerprint
         )
