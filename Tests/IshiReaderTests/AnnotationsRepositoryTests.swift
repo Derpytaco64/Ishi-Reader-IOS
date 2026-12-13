@@ -93,6 +93,13 @@ final class AnnotationsRepositoryTests: XCTestCase {
         }
     }
 
+    /// Non-async on purpose, like the reads below: inside an `async` test body a bare
+    /// `writer.write` resolves to GRDB's async overload and wants an `await`, which is a confusing
+    /// error to meet in a test that is only seeding a row.
+    private func store(_ record: AnnotationCacheRecord) throws {
+        try database.writer.write { database in try record.upsert(database) }
+    }
+
     private func outboxRows() throws -> [AnnotationOutboxRecord] {
         try database.writer.read { database in
             try AnnotationOutboxRecord.order(Column("updatedAtMillis")).fetchAll(database)
@@ -162,13 +169,9 @@ final class AnnotationsRepositoryTests: XCTestCase {
     func testOneUnreadableCachedEntryDoesNotEmptyTheList() async throws {
         let good = try IshiJSON.value(highlight("good"))
         let bad = JSONValue.object(["id": .int(7)])
-        try database.writer.write { database in
-            try AnnotationCacheRecord(
-                kind: .highlight,
-                manifestUrl: manifestURL,
-                items: [bad, good]
-            ).upsert(database)
-        }
+        try store(
+            AnnotationCacheRecord(kind: .highlight, manifestUrl: manifestURL, items: [bad, good])
+        )
 
         let items = await repository.cached(StoredHighlight.self, manifestURL: manifestURL)
         XCTAssertEqual(items.map(\.id), ["good"])
