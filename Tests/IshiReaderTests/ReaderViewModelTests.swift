@@ -272,10 +272,13 @@ final class ReaderViewModelTests: XCTestCase {
     /// A jump has to be undoable, which means remembering where it started from. Nothing else
     /// records that -- turning back a page does not retrace a jump across the book.
     func testJumpingFromTheContentsPanelRemembersWhereItStarted() async throws {
-        try serveMinimalEPUB()
+        // Opened on a saved position, so there is somewhere to go back *to*. The navigator's own
+        // `currentLocation` stays nil until its view loads when it was given no initial location,
+        // which is why the model tracks the locator itself.
+        try serveMinimalEPUB(serverPosition: #"{"locator":\#(Self.locatorJSON())}"#)
         await model.load()
         let origin = try XCTUnwrap(model.navigator?.currentLocation)
-        let destination = try XCTUnwrap(model.tableOfContents.last)
+        let destination = try XCTUnwrap(model.tableOfContents.first)
 
         await model.go(to: destination)
 
@@ -286,15 +289,27 @@ final class ReaderViewModelTests: XCTestCase {
     }
 
     func testDismissingTheReturnBarLeavesTheReaderWhereItIs() async throws {
-        try serveMinimalEPUB()
+        try serveMinimalEPUB(serverPosition: #"{"locator":\#(Self.locatorJSON())}"#)
         await model.load()
-        await model.go(to: try XCTUnwrap(model.tableOfContents.last))
+        await model.go(to: try XCTUnwrap(model.tableOfContents.first))
+        XCTAssertNotNil(model.returnLocator)
         let afterJump = model.navigator?.currentLocation
 
         model.dismissReturn()
 
         XCTAssertNil(model.returnLocator)
         XCTAssertEqual(model.navigator?.currentLocation, afterJump)
+    }
+
+    /// A book opened for the first time has nowhere to go back to, so a jump leaves no bar --
+    /// rather than one that returns the reader to a position that was never theirs.
+    func testAJumpWithNothingToReturnToLeavesNoBar() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+
+        await model.go(to: try XCTUnwrap(model.tableOfContents.last))
+
+        XCTAssertNil(model.returnLocator)
     }
 
     /// The chapter title comes from the book's own table of contents, so it is known as soon as

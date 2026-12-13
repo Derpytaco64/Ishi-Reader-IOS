@@ -306,7 +306,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3b | Download a book and open it as a `Publication` | done (`c76ed59`) |
 | 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | done |
 | 3d | Position save/restore, with cross-platform locator resolution | done | |
-| 3e | TOC panel with chapter titles, and the return-to-position bar | |
+| 3e | TOC panel with chapter titles, and the return-to-position bar | done | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
 | 3g | Dynamic page count and the exact-page sweeper | |
 
@@ -421,7 +421,28 @@ before dismissing. Without the barrier, shutting the reader on the page just tur
 save of that page, and the book reopens one page back -- the single most noticeable way a reader
 can feel broken.
 
-**29. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**29. The chapter-title index is prebuilt because the obvious version is unusable.** Android
+measured the per-call implementation on a 555-resource book with a 551-entry TOC: ~150,000 URL
+comparisons, over a million allocations, and 1.7s frames on the UI thread -- on every page turn.
+Resolving the whole reading-order-index to title mapping once at open makes each lookup a hash
+and an array read. The per-resource scan is *replayed* rather than collapsed into one sweep,
+because the running best may only move forward: a TOC listed out of reading order genuinely
+resolves differently depending on which resource is asked about, and that is pinned by a test.
+
+**30. Android keys that index on the URL value and explains why the string would be wrong; in
+Swift the opposite holds.** `AnyURL ==` is deprecated here *precisely because* it is
+`lhs.string == rhs.string` and nothing more, so keying on the value buys no extra precision and
+warns at every lookup. The toolkit's own `firstIndexWithHREF` compares normalised strings. A
+ported comment is not a ported fact.
+
+**31. `navigator.currentLocation` is nil until the view loads, when it was given no initial
+location.** Found by a failing test rather than on a device, which is the whole point of having
+one: a jump out of the contents panel on a book opened for the first time recorded nothing to
+return to, so the undo bar would silently not appear in exactly the case a reader is likeliest to
+jump. The model now tracks the locator itself, seeded from the resolved saved position and kept
+current by `locationDidChange`.
+
+**32. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it

@@ -71,6 +71,15 @@ public final class ReaderViewModel {
     /// information.
     private var chapters: ChapterTitleIndex?
 
+    /// The last place the reader was, as this model saw it.
+    ///
+    /// Tracked here rather than read back off the navigator, which reports `nil` until its view
+    /// has actually loaded whenever it was given no initial location -- so a jump out of the
+    /// contents panel on a book opened for the first time would record nothing to return to, and
+    /// the undo bar would silently not appear in exactly the case a reader is most likely to
+    /// jump. Seeded from the resolved saved position, and kept current by `locationDidChange`.
+    private var currentLocator: Locator?
+
     /// Serialises the saves so page turns cannot land out of order.
     ///
     /// Each one is a SQLite write behind an actor, and a locator change can arrive while the
@@ -119,6 +128,7 @@ public final class ReaderViewModel {
             : tocEntries
 
         let initialLocation = await savedLocation(in: publication)
+        currentLocator = initialLocation
         chapterTitle = initialLocation.flatMap { chapters?.title(for: $0) }
 
         do {
@@ -156,6 +166,8 @@ public final class ReaderViewModel {
         navigator = nil
         publication = nil
         pageTurns = nil
+        currentLocator = nil
+        returnLocator = nil
         await load()
     }
 
@@ -169,7 +181,7 @@ public final class ReaderViewModel {
     public func go(to entry: TOCEntry) async {
         guard let navigator else { return }
 
-        returnLocator = navigator.currentLocation
+        returnLocator = currentLocator
         isShowingContents = false
         _ = await navigator.go(to: entry.link)
     }
@@ -239,6 +251,7 @@ extension ReaderViewModel: EPUBNavigatorDelegate {
     /// Every page turn, every jump, and the initial location once it has settled. This is the
     /// callback the toolkit's own documentation points at for saving the last read page.
     public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        currentLocator = locator
         chapterTitle = chapters?.title(for: locator)
         save(locator)
     }
