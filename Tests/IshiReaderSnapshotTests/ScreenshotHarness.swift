@@ -1,6 +1,9 @@
 import XCTest
 import SwiftUI
 import UIKit
+// For the app's accent, which every capture is drawn with -- see `render`. The rest of this file
+// is app-agnostic, but a picture of this app in colours this app never uses is not worth having.
+@testable import IshiReader
 
 /// Renders SwiftUI views to PNG files on disk.
 ///

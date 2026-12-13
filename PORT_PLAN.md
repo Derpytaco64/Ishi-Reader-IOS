@@ -638,8 +638,11 @@ root and the page is a `background` behind it, because a background never change
 what it is behind, so the page can go full-bleed while the chrome keeps its insets.
 
 **56. No screenshot had ever been drawn with the app's accent colour.** The app tints its whole
-hierarchy through `ishiTheme`, which the harness never applied, so every toggle, slider and link
-in every capture rendered in SwiftUI's default blue and green -- colours the app does not use.
+hierarchy through `ishiTheme`, which the harness never applied, so controls in every capture
+rendered in SwiftUI's default blue and green -- colours the app does not use. The evidence is the
+toggles in Reader-18. The scrub bar's slider is the exception and not evidence of this: it sets
+`.tint(IshiTheme.accent(...))` itself, because it sits on the chrome surface rather than on the
+page, so it was already drawn in the accent.
 Only the settings screenshots looked right, because that screen varies the accent deliberately and
 so applies the modifier itself. Now applied in the harness, outermost, so a screen setting its own
 accent still overrides it from the inside. The second defect this phase found in the instrument
