@@ -352,8 +352,7 @@ final class AnnotationsControllerTests: XCTestCase {
     /// cannot be explained.
     func testSavingABlankNewNoteSavesNothing() async throws {
         controller.beginNote(at: locator())
-        await controller.saveNoteDraft(text: "   
- ")
+        await controller.saveNoteDraft(text: "  \u{000A} ")
 
         XCTAssertTrue(controller.notes.isEmpty)
         XCTAssertNil(controller.noteDraft)
