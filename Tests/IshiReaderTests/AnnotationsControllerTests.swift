@@ -315,7 +315,8 @@ final class AnnotationsControllerTests: XCTestCase {
     func testTheSelectionMenuAddsToTheSystemItemsRatherThanReplacingThem() {
         XCTAssertEqual(
             ReaderSelectionActions.all.count,
-            EditingAction.defaultActions.count + 2
+            EditingAction.defaultActions.count + 3,
+            "Highlight, Note and Bookmark, on top of what iOS already offers"
         )
     }
 
