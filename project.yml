@@ -37,6 +37,12 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift
     exactVersion: 7.12.1
+  # The EPUB, comic and audiobook engines, and the reason this repo is GPLv3. Pinned to the
+  # stable 3.11.x line, deliberately NOT 4.0.0-alpha: with CI as the only compiler, an alpha that
+  # renames a type between runs costs a 12-minute round trip to discover.
+  Readium:
+    url: https://github.com/readium/swift-toolkit
+    exactVersion: 3.11.1
 
 targets:
   IshiReader:
@@ -50,6 +56,19 @@ targets:
       # hide the schema and cannot be driven from an XCTest without a running app.
       - package: GRDB
         product: GRDB
+      # Three of Readium's seven products. Shared is the model layer (Publication, Locator, the
+      # URL types), Streamer parses a file or a manifest into a Publication, and Navigator renders
+      # one. OPDS and LCP are for catalogues and DRM, neither of which an Ishi-Read server has.
+      - package: Readium
+        product: ReadiumShared
+      - package: Readium
+        product: ReadiumStreamer
+      - package: Readium
+        product: ReadiumNavigator
+      # The EPUB navigator serves the publication's own resources to its web view over localhost
+      # and needs an HTTP server to do it; this adapter is the one Readium ships for that.
+      - package: Readium
+        product: ReadiumAdapterGCDWebServer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ishireader.app
@@ -104,6 +123,15 @@ targets:
       # linking a static library into both would duplicate it.
       - package: GRDB
         product: GRDB
+        link: false
+      # Same `link: false` reasoning as GRDB: the host app links these, and the smoke test opens
+      # a publication through Readium's own API rather than through a wrapper that does not exist
+      # yet -- the point of that test being to prove the dependency resolves and builds at all.
+      - package: Readium
+        product: ReadiumShared
+        link: false
+      - package: Readium
+        product: ReadiumStreamer
         link: false
     settings:
       base:
