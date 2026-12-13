@@ -333,12 +333,21 @@ final class ReaderSettingsFingerprintTests: XCTestCase {
     /// Formatting, not interpolation: a `Double`'s default description is shortest-round-trip, so
     /// an arithmetic result that is visually 1.5 can print as `1.5000000000000002` and miss its
     /// own cache entry on the very next open.
+    ///
+    /// The drifting value is built the way the sheet actually produces one -- eight 0.1 steps up
+    /// from the slider's 0.7 minimum, applied one at a time. Written as a single expression the
+    /// compiler folds it and the errors cancel exactly, which is a good reminder that this
+    /// hazard is about accumulation rather than about any one sum.
     func testArithmeticNoiseDoesNotChangeTheFingerprint() {
-        let exact = ReaderSettings(fontSize: 1.5)
-        let drifted = ReaderSettings(fontSize: 0.1 + 0.2 + 1.2)
+        var stepped = ReaderSettingRange.fontSize.lowerBound
+        for _ in 0 ..< 8 { stepped += ReaderSettingRange.fontSizeStep }
 
-        XCTAssertNotEqual(1.5, 0.1 + 0.2 + 1.2, "the premise of this test is floating-point drift")
-        XCTAssertEqual(fingerprint(exact), fingerprint(drifted))
+        XCTAssertNotEqual(stepped, 1.5, "the premise of this test is floating-point drift")
+
+        XCTAssertEqual(
+            fingerprint(ReaderSettings(fontSize: 1.5)),
+            fingerprint(ReaderSettings(fontSize: stepped))
+        )
     }
 
     /// An unset field and a set one must not collide -- "no alignment chosen" and "left" render
