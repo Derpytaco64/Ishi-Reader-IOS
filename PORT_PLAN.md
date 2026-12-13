@@ -325,7 +325,8 @@ to remove the dependency; `EPUBNavigatorViewController`'s `httpServer:` initiali
 and documented as *ignored*. Resources reach the web view through a custom URL scheme handler
 instead. Only `CBZNavigatorViewController` still wants a server, and Phase 7 will not use it —
 Android renders comics as a fixed-layout publication through the EPUB navigator, which is the
-same route here. Verified against the 3.11.1 tag's own sources, not from memory.
+same route here. Verified against the 3.11.1 tag's own sources, not from memory. Removed in
+`project.yml`, with the corrected reasoning kept where the dependency used to be declared.
 
 **17. A `Content-Length` mismatch is only evidence of truncation in one direction.** A short
 download is refused, because a truncated file renamed into place becomes a permanently broken book:

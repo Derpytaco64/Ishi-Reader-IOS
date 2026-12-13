@@ -65,10 +65,14 @@ targets:
         product: ReadiumStreamer
       - package: Readium
         product: ReadiumNavigator
-      # The EPUB navigator serves the publication's own resources to its web view over localhost
-      # and needs an HTTP server to do it; this adapter is the one Readium ships for that.
-      - package: Readium
-        product: ReadiumAdapterGCDWebServer
+      # No ReadiumAdapterGCDWebServer. It was declared here on the premise that the EPUB navigator
+      # serves its resources over localhost and needs an HTTP server for it. That was true of an
+      # older toolkit and is not true of 3.11.x: resources reach the web view through a custom URL
+      # scheme handler, the navigator's `httpServer:` initialiser is deprecated *and documented as
+      # ignored*, and the toolkit's own changelog for this line says the PDF navigator was the last
+      # component that needed a server and to remove this dependency. Only the CBZ navigator still
+      # takes one, and Phase 7 will not use it -- Android renders comics as a fixed-layout
+      # publication through the EPUB navigator, which is the route here too.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ishireader.app
