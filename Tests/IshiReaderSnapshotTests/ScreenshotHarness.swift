@@ -45,6 +45,24 @@ enum ScreenshotHarness {
         var sizeClasses: (horizontal: UIUserInterfaceSizeClass, vertical: UIUserInterfaceSizeClass) {
             self == .pad ? (.regular, .regular) : (.compact, .regular)
         }
+
+        /// The notch, the Dynamic Island and the home indicator, in points.
+        ///
+        /// Declared here because the window this harness builds does not have them: it is sized
+        /// to a device that is not the one the simulator is running, so whatever safe area it
+        /// inherits describes the host, not the layout being checked. Until this existed every
+        /// screenshot was drawn with a zero inset, which quietly made the top ~59pt of every
+        /// phone screen unreviewable -- a bar flush to the frame here would be under the clock on
+        /// a real phone, and nothing in the picture said so.
+        var safeAreaInsets: UIEdgeInsets {
+            switch self {
+            // Dynamic Island, and the home indicator below it.
+            case .phone: return UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
+            // A hardware home button: a plain status bar, nothing at the bottom.
+            case .phoneSmall: return UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)
+            case .pad: return UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0)
+            }
+        }
     }
 
     enum Appearance: String, CaseIterable {
@@ -149,6 +167,16 @@ enum ScreenshotHarness {
         // UIKit-backed content does not finish laying out inside `layoutIfNeeded`: a list's cells
         // and a navigation bar's title are produced on a later turn of the run loop. Without this
         // the window is correctly sized and empty.
+        // Only the shortfall, so a host window that *does* report insets is not counted twice.
+        let wanted = device.safeAreaInsets
+        let inherited = window.safeAreaInsets
+        controller.additionalSafeAreaInsets = UIEdgeInsets(
+            top: max(0, wanted.top - inherited.top),
+            left: max(0, wanted.left - inherited.left),
+            bottom: max(0, wanted.bottom - inherited.bottom),
+            right: max(0, wanted.right - inherited.right)
+        )
+
         UIView.setAnimationsEnabled(false)
         window.setNeedsLayout()
         window.layoutIfNeeded()

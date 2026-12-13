@@ -11,6 +11,7 @@ import Foundation
 public final class AppEnvironment {
 
     public let preferences: AppPreferences
+    public let readerPreferences: ReaderPreferencesStore
     public let api: APIClient
     public let database: IshiDatabase
 
@@ -20,8 +21,14 @@ public final class AppEnvironment {
     public let positions: PositionRepository
     public let downloads: BookDownloadRepository
 
-    public init(preferences: AppPreferences, api: APIClient, database: IshiDatabase) {
+    public init(
+        preferences: AppPreferences,
+        readerPreferences: ReaderPreferencesStore = ReaderPreferencesStore(),
+        api: APIClient,
+        database: IshiDatabase
+    ) {
         self.preferences = preferences
+        self.readerPreferences = readerPreferences
         self.api = api
         self.database = database
         self.auth = AuthRepository(api: api, database: database)

@@ -117,6 +117,21 @@ public extension Color {
         self.init(hex: value)
     }
 
+    /// The `"#RRGGBB"` form, for writing a picked colour back to a stored setting.
+    ///
+    /// The exact inverse of ``init?(hexString:)``, so a value round-trips. Components are clamped
+    /// before scaling because `UIColor` happily reports values outside 0-1 for a colour that came
+    /// from a wide-gamut picker -- `SwiftUI.ColorPicker` on a recent device does exactly that, and
+    /// unclamped `Int(1.03 * 255)` overflows the byte and wraps the channel to near-black.
+    var hexString: String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(self).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return "#000000"
+        }
+        let channels = [red, green, blue].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", channels[0], channels[1], channels[2])
+    }
+
     /// Whether black text reads better on this colour than white.
     ///
     /// Uses the WCAG relative-luminance coefficients rather than a plain RGB average: the eye is

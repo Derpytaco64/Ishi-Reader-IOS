@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import ReadiumNavigator
 import ReadiumShared
 
@@ -11,10 +12,9 @@ import ReadiumShared
 /// where here it becomes `errorMessage` like any other. The toolkit's own SwiftUI guide assembles
 /// it this way too -- construct the navigator, then hand it to the wrapper.
 ///
-/// **Scope.** This phase gets the book on screen and the chrome out of the way. Position
-/// save/restore is 3d, so this opens at the beginning every time and writes nothing back; the TOC
-/// is 3e; mapping the app's reader settings onto `EPUBPreferences` is 3f. Each is noted at its own
-/// call site.
+/// **Scope.** What is left of Phase 3 is 3g: the dynamic page count and the exact-page sweeper,
+/// which is also what unlocks the position footer and the chapter slider. Annotations are Phase 4
+/// and comics are Phase 7; both are noted at the call sites they will touch.
 @MainActor
 @Observable
 public final class ReaderViewModel {
@@ -54,11 +54,40 @@ public final class ReaderViewModel {
     /// navigation a reader cannot undo by turning back a page, so it is the one that needs this.
     public private(set) var returnLocator: Locator?
 
+    /// How the book is rendered. Writing it persists the change and pushes it to the navigator,
+    /// so the settings sheet can bind straight to this and the page behind it updates as the
+    /// reader drags a slider.
+    ///
+    /// A computed property over private storage rather than a stored one with a `didSet`:
+    /// `@Observable` rewrites stored properties into computed ones of its own, which a property
+    /// observer cannot coexist with. Reading through this getter still touches `storedSettings`,
+    /// so observation tracks it either way.
+    public var settings: ReaderSettings {
+        get { storedSettings }
+        set {
+            guard newValue != storedSettings else { return }
+            let previous = storedSettings
+            storedSettings = newValue
+            apply(newValue, previous: previous)
+        }
+    }
+
+    /// Whether the settings sheet is up. Settable, because it is a sheet binding.
+    public var isShowingSettings = false
+
+    /// Whether anything has been changed from the defaults, so the sheet can offer Reset only
+    /// when it would do something.
+    public var isSettingsModified: Bool { storedSettings != ReaderSettings() }
+
+    private var storedSettings = ReaderSettings()
+
     private let loader: PublicationLoader
     private let positions: PositionRepository
+    private let readerPreferences: ReaderPreferencesStore
 
-    /// Held for 3e (the TOC reads `tableOfContents`) and because the navigator is given the
-    /// publication rather than taking ownership of it.
+    /// Held because the navigator is given the publication rather than taking ownership of it,
+    /// and because a vertical margin change rebuilds the navigator from it -- which is what keeps
+    /// that rebuild free of a second download and a second parse.
     private var publication: Publication?
 
     /// Edge taps and arrow keys turn pages. Bound *before* the chrome observer so a tap in an
@@ -87,10 +116,16 @@ public final class ReaderViewModel {
     /// and the loser would be the page the reader is actually on.
     private var lastSave: Task<Void, Never>?
 
-    public init(book: Book, loader: PublicationLoader, positions: PositionRepository) {
+    public init(
+        book: Book,
+        loader: PublicationLoader,
+        positions: PositionRepository,
+        readerPreferences: ReaderPreferencesStore
+    ) {
         self.book = book
         self.loader = loader
         self.positions = positions
+        self.readerPreferences = readerPreferences
     }
 
     /// Fetches the book if this device does not have it, parses it, and builds the navigator.
@@ -131,15 +166,23 @@ public final class ReaderViewModel {
         currentLocator = initialLocation
         chapterTitle = initialLocation.flatMap { chapters?.title(for: $0) }
 
+        storedSettings = readerPreferences.settings()
+
+        build(for: publication, at: initialLocation)
+    }
+
+    /// Constructs the navigator and wires it up. Separate from ``load()`` because a vertical
+    /// margin change rebuilds it -- see ``apply(_:previous:)`` -- and that must not re-download or
+    /// re-parse the book.
+    private func build(for publication: Publication, at location: Locator?) {
         do {
-            // Default preferences and default content insets. The insets matter: Readium's own
-            // defaults (34pt compact, 62pt regular) already include the safe area and are
-            // deliberately large enough that toggling the status bar does not shift the text, so
-            // overriding them is how a reader ends up with a jump on every tap.
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
-                initialLocation: initialLocation,
-                config: EPUBNavigatorViewController.Configuration()
+                initialLocation: location,
+                config: EPUBNavigatorViewController.Configuration(
+                    preferences: storedSettings.toEPUBPreferences(),
+                    contentInset: Self.contentInsets(addingVerticalMargin: storedSettings.verticalMargin)
+                )
             )
             navigator.delegate = self
 
@@ -160,6 +203,59 @@ public final class ReaderViewModel {
             errorMessage = "This book couldn't be displayed."
             Log.reader.error("navigator failed: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    // MARK: - Settings
+
+    /// Readium's own default content insets, restated because adding to them means knowing them.
+    ///
+    /// They already include the safe area -- the navigator takes `max(windowSafeArea, configured)`
+    /// -- and the toolkit's own comment says to keep them large enough that toggling the status
+    /// bar does not shift the text. Which is exactly what this reader does on every tap, so these
+    /// are the floor rather than a starting point to trim.
+    private static let defaultContentInset: (compact: CGFloat, regular: CGFloat) = (34, 62)
+
+    private static func contentInsets(
+        addingVerticalMargin margin: Double
+    ) -> [UIUserInterfaceSizeClass: EPUBContentInsets] {
+        let extra = CGFloat(margin)
+        return [
+            .compact: (top: defaultContentInset.compact + extra, bottom: defaultContentInset.compact + extra),
+            .regular: (top: defaultContentInset.regular + extra, bottom: defaultContentInset.regular + extra),
+        ]
+    }
+
+    /// Persists a settings change and gets it on screen.
+    ///
+    /// Everything but the vertical margin goes through `submitPreferences`, which re-injects the
+    /// CSS into the live web view and keeps the reader's position -- the sheet is a live preview of
+    /// the page behind it.
+    ///
+    /// **The vertical margin cannot take that route, and the reason is specific.** It is not a
+    /// Readium preference at all; it reaches the page as the navigator's content inset, which the
+    /// spread views read in their own `applySettings()`. That runs when a spread *loads* (and when
+    /// VoiceOver is toggled) -- `submitPreferences` does not reach it, and nothing public
+    /// invalidates pagination on demand. So a submitted margin would sit there doing nothing until
+    /// the reader happened to turn into a new resource. Rebuilding the navigator is the honest
+    /// alternative: the publication is already parsed and the file is already local, so it costs a
+    /// re-render rather than a re-download, and the reader lands on the same page.
+    private func apply(_ settings: ReaderSettings, previous: ReaderSettings) {
+        readerPreferences.save(settings)
+
+        guard let navigator else { return }
+
+        if settings.verticalMargin != previous.verticalMargin, let publication {
+            self.navigator = nil
+            pageTurns = nil
+            build(for: publication, at: currentLocator)
+        } else {
+            navigator.submitPreferences(settings.toEPUBPreferences())
+        }
+    }
+
+    /// Back to the publisher's own styling, everywhere.
+    public func resetSettings() {
+        settings = ReaderSettings()
     }
 
     public func retry() async {
@@ -277,15 +373,22 @@ public extension ReaderViewModel {
         isChromeVisible: Bool = true,
         chapterTitle: String? = nil,
         tableOfContents: [TOCEntry] = [],
-        showsReturn: Bool = false
+        showsReturn: Bool = false,
+        settings: ReaderSettings = ReaderSettings()
     ) -> ReaderViewModel {
         let api = APIClient()
         let database = try! IshiDatabase.inMemory()
         let model = ReaderViewModel(
             book: book,
             loader: PublicationLoader(downloads: BookDownloadRepository(api: api)),
-            positions: PositionRepository(api: api, database: database)
+            positions: PositionRepository(api: api, database: database),
+            // A store over its own volatile suite, so a screenshot run cannot write a theme into
+            // the simulator's real defaults and leak into the next case.
+            readerPreferences: ReaderPreferencesStore(
+                defaults: UserDefaults(suiteName: "preview.reader.\(UUID().uuidString)") ?? .standard
+            )
         )
+        model.storedSettings = settings
         model.isLoading = isLoading
         model.errorMessage = errorMessage
         model.isChromeVisible = isChromeVisible

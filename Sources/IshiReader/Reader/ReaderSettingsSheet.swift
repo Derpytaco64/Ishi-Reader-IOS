@@ -1,0 +1,406 @@
+import SwiftUI
+
+/// How a book's text is rendered, changed while reading it.
+///
+/// Edits apply immediately, with no Apply button and no local draft: `EPUBNavigatorViewController`
+/// re-lays out the page in place and keeps the reader's position, so the sheet over the top is a
+/// live preview of the page behind it. That is also why the sheet uses
+/// `presentationDetents(.medium, .large)` -- at the medium detent there is still a page visible to
+/// watch change, which is the whole reason to put these controls in front of a book instead of in
+/// the app's own settings drawer.
+///
+/// Ports `ReaderSettingsSheet.kt`'s structure, section for section. Four of its sections are not
+/// here: Reading Direction and the two manga rows (Phase 7), the position-indicator section (3g,
+/// which needs page counts to show anything), and "Recalculate page count" (3g owns the sweeper
+/// it triggers).
+struct ReaderSettingsSheet: View {
+
+    @Binding var settings: ReaderSettings
+    /// Whether anything has been changed from the defaults, so Reset can be offered only when it
+    /// would do something.
+    let isModified: Bool
+    let onReset: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                themeSection
+                textSection
+                layoutSection
+                spacingSection
+            }
+            .navigationTitle("Reading")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Reset", action: onReset)
+                        .disabled(!isModified)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: - Theme
+
+    private var themeSection: some View {
+        Section {
+            // A grid of swatches rather than a picker: these are colours, and their names
+            // ("Contrast 2") say nothing a reader can act on. Each swatch renders in its own
+            // palette, so the control shows what it does.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
+                ForEach(ReaderTheme.allCases, id: \.self) { theme in
+                    ThemeSwatch(
+                        theme: theme,
+                        settings: settings,
+                        isSelected: settings.theme == theme
+                    ) {
+                        settings.theme = theme
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+
+            if settings.theme == .custom {
+                ColorPicker(
+                    "Background",
+                    selection: hexBinding(
+                        \.customBackgroundHex,
+                        fallback: ReaderTheme.custom.backgroundHex
+                    ),
+                    supportsOpacity: false
+                )
+                ColorPicker(
+                    "Text",
+                    selection: hexBinding(\.customTextHex, fallback: ReaderTheme.custom.textHex),
+                    supportsOpacity: false
+                )
+            }
+
+            if settings.theme != nil {
+                Button("Use the publisher's colours") { settings.theme = nil }
+                    .font(.subheadline)
+            }
+        } header: {
+            Text("Theme")
+        } footer: {
+            // Worth saying out loud, because the alternative is a reader wondering why one book
+            // ignores the setting: with no theme chosen, nothing is overridden at all.
+            if settings.theme == nil {
+                Text("The book's own colours are being used.")
+            }
+        }
+    }
+
+    // MARK: - Text
+
+    private var textSection: some View {
+        Section("Text") {
+            LabeledSlider(
+                label: "Size",
+                value: $settings.fontSize,
+                range: ReaderSettingRange.fontSize,
+                step: ReaderSettingRange.fontSizeStep,
+                valueLabel: "\(Int((settings.fontSize * 100).rounded()))%"
+            )
+
+            OptionRow(
+                label: "Font",
+                options: [nil] + ReaderFontFamily.allCases.map { Optional($0) },
+                selection: $settings.fontFamily,
+                title: { $0?.label ?? "Book" }
+            )
+
+            OptionRow(
+                label: "Align",
+                options: [nil] + ReaderTextAlign.allCases.map { Optional($0) },
+                selection: typographyBinding(\.textAlign),
+                title: { $0?.label ?? "Book" }
+            )
+
+            OptionRow(
+                label: "Line Height",
+                options: [nil] + ReaderLineHeight.allCases.map { Optional($0) },
+                selection: typographyBinding(\.lineHeight),
+                title: { $0?.label ?? "Book" }
+            )
+        }
+    }
+
+    // MARK: - Layout
+
+    private var layoutSection: some View {
+        Section {
+            OptionRow(
+                label: "Layout",
+                options: ReaderLayout.allCases,
+                selection: $settings.layout,
+                title: \.label
+            )
+
+            // Readium gates `columnCount` on `!scroll` -- columns and continuous scrolling are
+            // mutually exclusive by construction, so the row is disabled rather than silently
+            // ignored.
+            OptionRow(
+                label: "Columns",
+                options: ReaderColumnCount.allCases,
+                selection: $settings.columnCount,
+                title: \.label
+            )
+            .disabled(settings.layout == .scrolled)
+
+            LabeledSlider(
+                label: "Side Margins",
+                value: Binding(
+                    get: { settings.pageMargins ?? 1.0 },
+                    set: { settings.pageMargins = $0 }
+                ),
+                range: ReaderSettingRange.pageMargins,
+                step: ReaderSettingRange.pageMarginsStep,
+                valueLabel: settings.pageMargins.map { String(format: "%.1f×", $0) } ?? "Default"
+            )
+
+            LabeledSlider(
+                label: "Top & Bottom",
+                value: $settings.verticalMargin,
+                range: ReaderSettingRange.verticalMargin,
+                step: ReaderSettingRange.verticalMarginStep,
+                valueLabel: settings.verticalMargin > 0
+                    ? "\(Int(settings.verticalMargin))pt"
+                    : "Default"
+            )
+        } header: {
+            Text("Layout")
+        } footer: {
+            // The inset is the larger of this and the safe area, so the first few steps do
+            // nothing on a notched phone. Saying so beats a slider that appears to be broken.
+            Text("Added above and below the text, on top of the space the screen already needs.")
+        }
+    }
+
+    // MARK: - Spacing
+
+    private var spacingSection: some View {
+        Section {
+            Toggle("Use the publisher's styles", isOn: $settings.publisherStyles)
+
+            LabeledSlider(
+                label: "Paragraph Spacing",
+                value: spacingBinding(\.paragraphSpacing),
+                range: ReaderSettingRange.paragraphSpacing,
+                step: ReaderSettingRange.paragraphSpacingStep,
+                valueLabel: Self.spacingLabel(settings.paragraphSpacing)
+            )
+            LabeledSlider(
+                label: "Paragraph Indent",
+                value: spacingBinding(\.paragraphIndent),
+                range: ReaderSettingRange.paragraphIndent,
+                step: ReaderSettingRange.paragraphIndentStep,
+                valueLabel: Self.spacingLabel(settings.paragraphIndent)
+            )
+            LabeledSlider(
+                label: "Word Spacing",
+                value: spacingBinding(\.wordSpacing),
+                range: ReaderSettingRange.wordSpacing,
+                step: ReaderSettingRange.wordSpacingStep,
+                valueLabel: Self.spacingLabel(settings.wordSpacing)
+            )
+            LabeledSlider(
+                label: "Letter Spacing",
+                value: spacingBinding(\.letterSpacing),
+                range: ReaderSettingRange.letterSpacing,
+                step: ReaderSettingRange.letterSpacingStep,
+                valueLabel: Self.spacingLabel(settings.letterSpacing)
+            )
+            Toggle(
+                "Hyphenate",
+                isOn: Binding(
+                    get: { settings.hyphens ?? (settings.textAlign == .justify) },
+                    set: {
+                        settings.hyphens = $0
+                        settings.publisherStyles = false
+                    }
+                )
+            )
+        } header: {
+            Text("Spacing")
+        } footer: {
+            // Not a disclaimer -- it is the actual contract. Readium's own
+            // `EPUBPreferencesEditor` marks every row in this section, plus Align and Line
+            // Height above, as ineffective while `publisherStyles` is on.
+            Text("Spacing, alignment and line height only apply when the publisher's styles are off. Changing any of them turns them off.")
+        }
+    }
+
+    // MARK: - Bindings
+
+    /// Writes through to a typography field *and* turns publisher styles off, because Readium
+    /// will otherwise ignore the value. Android does the same thing at each of its call sites;
+    /// one binding here keeps it from being forgotten at one of them.
+    private func typographyBinding<Value>(
+        _ keyPath: WritableKeyPath<ReaderSettings, Value>
+    ) -> Binding<Value> {
+        Binding(
+            get: { settings[keyPath: keyPath] },
+            set: {
+                settings[keyPath: keyPath] = $0
+                settings.publisherStyles = false
+            }
+        )
+    }
+
+    /// The same, for the optional `Double` sliders: nil reads as 0, and writing turns publisher
+    /// styles off.
+    private func spacingBinding(
+        _ keyPath: WritableKeyPath<ReaderSettings, Double?>
+    ) -> Binding<Double> {
+        Binding(
+            get: { settings[keyPath: keyPath] ?? 0 },
+            set: {
+                settings[keyPath: keyPath] = $0
+                settings.publisherStyles = false
+            }
+        )
+    }
+
+    private func hexBinding(
+        _ keyPath: WritableKeyPath<ReaderSettings, String?>,
+        fallback: String
+    ) -> Binding<Color> {
+        Binding(
+            get: { Color(hexString: settings[keyPath: keyPath] ?? fallback) ?? .white },
+            set: { settings[keyPath: keyPath] = $0.hexString }
+        )
+    }
+
+    private static func spacingLabel(_ value: Double?) -> String {
+        guard let value, value > 0 else { return "Default" }
+        return String(format: "%.2f", value)
+    }
+}
+
+// MARK: - Rows
+
+/// One theme, drawn in its own colours.
+private struct ThemeSwatch: View {
+
+    let theme: ReaderTheme
+    let settings: ReaderSettings
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // "Aa" rather than a plain colour block: a theme is a *pair* of colours, and the
+            // contrast between them is the thing being chosen.
+            Text("Aa")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(textColor)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(backgroundColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? IshiTheme.onSurface : IshiTheme.outline,
+                            lineWidth: isSelected ? 2 : 1
+                        )
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(theme.label)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    /// `.custom` previews the reader's own pair, so the swatch is not lying about what picking it
+    /// would do.
+    private var backgroundColor: Color {
+        let hex = theme == .custom
+            ? (settings.customBackgroundHex ?? theme.backgroundHex)
+            : theme.backgroundHex
+        return Color(hexString: hex) ?? .white
+    }
+
+    private var textColor: Color {
+        let hex = theme == .custom
+            ? (settings.customTextHex ?? theme.textHex)
+            : theme.textHex
+        return Color(hexString: hex) ?? .black
+    }
+}
+
+/// A label, a slider, and the value as the control's own caption.
+///
+/// The value sits beside the label rather than under the slider so the row reads as one line of
+/// text at any Dynamic Type size -- a `Form` row that wraps a trailing number onto its own line
+/// looks like a layout bug.
+private struct LabeledSlider: View {
+
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let valueLabel: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer(minLength: 8)
+                Text(valueLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(IshiTheme.onSurfaceVariant)
+                    .monospacedDigit()
+            }
+            Slider(value: $value, in: range, step: step)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A label on the left and a segmented picker on the right, which is what every one of these rows
+/// wants and what `Picker(.segmented)` inside a `Form` row does not give on its own.
+private struct OptionRow<Option: Hashable>: View {
+
+    let label: String
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.self) { option in
+                    Text(title(option)).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+}
+
+#if DEBUG
+#Preview("Reader settings") {
+    @Previewable @State var settings = ReaderSettings()
+    ReaderSettingsSheet(settings: $settings, isModified: false, onReset: {})
+}
+
+#Preview("Reader settings, custom theme") {
+    @Previewable @State var settings = ReaderSettings(
+        theme: .custom,
+        customBackgroundHex: "#1E1B2E",
+        customTextHex: "#E8E4F0",
+        fontFamily: .openDyslexic,
+        fontSize: 1.3,
+        lineHeight: .relaxed
+    )
+    ReaderSettingsSheet(settings: $settings, isModified: true, onReset: {})
+}
+#endif

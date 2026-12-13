@@ -147,4 +147,98 @@ final class ReaderScreenshots: XCTestCase {
             devices: [.phone]
         )
     }
+
+    // MARK: - Settings
+
+    /// The settings sheet as it opens: nothing chosen, so the theme grid has no selection and the
+    /// footer says the book's own colours are in use.
+    ///
+    /// Captured through a binding over local state rather than through the view model, because
+    /// the sheet is the whole subject here and a model would only add a navigator that cannot be
+    /// drawn. The eight swatches each render in their own palette, which is the one thing in this
+    /// screen that can only be checked by looking.
+    func testTheSettingsSheet() throws {
+        try captureSettings(
+            ReaderSettings(),
+            named: "Reader-11-Settings",
+            devices: ScreenshotHarness.Device.allCases
+        )
+    }
+
+    /// A theme picked and the typography moved off the publisher's: the selected swatch has to be
+    /// unmistakable against seven others, and Reset becomes available.
+    func testTheSettingsSheetWithAThemeChosen() throws {
+        try captureSettings(
+            ReaderSettings(
+                theme: .contrast2,
+                fontFamily: .openDyslexic,
+                fontSize: 1.6,
+                textAlign: .justify,
+                lineHeight: .relaxed,
+                pageMargins: 2.1
+            ),
+            named: "Reader-12-SettingsChosen",
+            isModified: true,
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// Custom adds two colour rows below the grid, and its own swatch previews the pair -- so a
+    /// reader can see what they picked without reopening the picker.
+    func testTheSettingsSheetWithACustomTheme() throws {
+        try captureSettings(
+            ReaderSettings(
+                theme: .custom,
+                customBackgroundHex: "#1E1B2E",
+                customTextHex: "#E8E4F0"
+            ),
+            named: "Reader-13-SettingsCustom",
+            isModified: true,
+            devices: [.phone]
+        )
+    }
+
+    /// Scrolled layout, which disables the Columns row -- Readium ignores a column count while
+    /// scrolling, so the row has to look unavailable rather than merely do nothing.
+    func testTheSettingsSheetWhileScrolling() throws {
+        try captureSettings(
+            ReaderSettings(publisherStyles: true, layout: .scrolled, verticalMargin: 28),
+            named: "Reader-14-SettingsScrolled",
+            isModified: true,
+            devices: [.phone]
+        )
+    }
+
+    private func captureSettings(
+        _ settings: ReaderSettings,
+        named name: String,
+        isModified: Bool = false,
+        devices: [ScreenshotHarness.Device] = [.phone]
+    ) throws {
+        try ScreenshotHarness.capture(
+            SettingsSheetHost(settings: settings, isModified: isModified)
+                .appSettings(AppSettings()),
+            named: name,
+            devices: devices
+        )
+    }
+}
+
+/// Holds the settings in `@State` so the sheet's bindings have somewhere to write.
+///
+/// A `Binding.constant` would render identically, and then quietly stop rendering the day a row
+/// reads its own binding back during layout -- a segmented picker does exactly that.
+private struct SettingsSheetHost: View {
+
+    @State private var settings: ReaderSettings
+    private let isModified: Bool
+
+    init(settings: ReaderSettings, isModified: Bool) {
+        _settings = State(initialValue: settings)
+        self.isModified = isModified
+    }
+
+    var body: some View {
+        ReaderSettingsSheet(settings: $settings, isModified: isModified, onReset: {})
+    }
 }

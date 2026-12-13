@@ -307,7 +307,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | done |
 | 3d | Position save/restore, with cross-platform locator resolution | done | |
 | 3e | TOC panel with chapter titles, and the return-to-position bar | done | |
-| 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
+| 3f | Reader settings sheet mapped onto `EPUBPreferences` | done | |
 | 3g | Dynamic page count and the exact-page sweeper | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
@@ -442,7 +442,68 @@ return to, so the undo bar would silently not appear in exactly the case a reade
 jump. The model now tracks the locator itself, seeded from the resolved saved position and kept
 current by `locationDidChange`.
 
-**32. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**33. Setting Readium's `theme` as well as the colours, where the other two clients set only the
+colours.** Android's model says the website drives every theme purely through
+`backgroundColor`/`textColor` overrides and never touches Readium's own `Theme`, and that it does
+so because those overrides are the only per-theme mechanism `EpubPreferences` exposes. Reading
+readium-css itself shows what that misses. The rule a user colour emits is
+
+```css
+:root[style*="--USER__textColor"] *:not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not(pre) {
+  color: inherit !important;
+}
+```
+
+-- headings and `<pre>` keep whatever colour the publisher gave them, so a book styling `h2` in
+mid-grey has near-invisible headings on a black page, and `a` is *not* excluded, so links lose
+their colour entirely. Night mode's rule is `*:not(a) { color: inherit !important }` plus explicit
+link colours, which fixes both, and the user's own hexes still win because they land on `--USER__*`
+while the appearance presets only set the `--RS__*` fallbacks. So this port picks `.light`/`.dark`
+from the background's luminance. `.sepia` is never used: it adds `mix-blend-mode: multiply` to
+every image, which changes how a book looks rather than fixing anything.
+
+**34. Column count comes back, because Swift's toolkit has it and Kotlin's did not.** Android
+documents leaving it out: its `ColumnCount` enum has only `AUTO`. Swift's has `auto`, `one` and
+`two`, and the website has had a three-way `columnCount` setting all along. So this is web
+behaviour reaching a second client, not an invention. Readium gates it on `!scroll`, so the row is
+disabled in scrolled layout rather than quietly ignored.
+
+**35. Vertical margin is the one setting that cannot be submitted to a live navigator, and the
+reason is worth knowing before Phase 7.** It is not a Readium preference; it reaches the page as
+the navigator's content inset, which the *spread views* read in their own `applySettings()`. That
+runs when a spread loads and when VoiceOver is toggled -- `EPUBNavigatorViewController.submitPreferences`
+does not reach it (its own `applySettings()` only repaints the background and toggles pagination
+scrolling), and nothing public invalidates pagination on demand. A submitted margin would sit
+there doing nothing until the reader turned into a new resource. So that one setting rebuilds the
+navigator, from the publication already in hand -- a re-render, not a re-download -- and lands on
+the same page. Everything else goes through `submitPreferences` and updates under the open sheet.
+
+**36. Readium's own preference ranges are declared, and Android inferred one of them wrong.**
+`EPUBPreferencesEditor` states every bound and step outright: `fontSize` 0.1-5.0 by 0.1,
+`pageMargins` 0.0-4.0 by 0.3, `lineHeight` 1.0-2.0, `paragraphSpacing` 0.0-2.0,
+`paragraphIndent` 0.0-3.0, `wordSpacing` and `letterSpacing` 0.0-1.0. Android's comment says the
+`pageMargins` bounds "could not be confirmed" and settles on 0.5-4.0 by inference; its
+paragraph-spacing slider runs to 3.0, outside the declared range. Nothing clamps a submitted
+value -- the range lives in the editor, not the resolver -- so Android's headroom is not broken,
+merely beyond what Readium's own UI would offer. This side uses the declared ranges.
+
+**37. OpenDyslexic is free; AccessibleDfA is a trap.** `EPUBNavigatorViewModel.init` appends a
+`CSSFontFamilyDeclaration` for OpenDyslexic's four faces out of the navigator's own bundle, so
+naming `FontFamily.openDyslexic` is enough. `FontFamily.accessibleDfA` and `.iaWriterDuospace`
+exist as constants and their files ship in `readium-css/fonts`, but nothing declares them --
+no `@font-face` anywhere in the navigator's assets -- so offering either would silently fall back
+to the publisher's font.
+
+**38. The screenshots had never been drawn with a notch.** Found while reviewing 3e: the reader's
+chrome sat flush against the top of the frame, which would put it under the clock on a real phone.
+It turned out not to be a layout bug but a harness one -- the window is sized to a device the
+simulator is not running, so whatever safe area it inherited described the host. Every screenshot
+this project has produced was missing the top ~59pt of inset on a phone. The harness now declares
+per-device insets and applies only the shortfall, so a host window that does report insets is not
+counted twice. This is the fourth defect the look-at-the-screenshots step has caught, and the
+first one in the instrument rather than in the app.
+
+**39. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it

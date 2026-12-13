@@ -24,9 +24,17 @@ final class ReaderViewModelTests: XCTestCase {
         url: "/read/manifest/aGVsbG8%3D"
     )
 
+    /// A suite of its own per test, so a settings write cannot leak into the next one or into the
+    /// simulator's real defaults.
+    private var defaults: UserDefaults!
+    private var suiteName: String!
+
     override func setUp() async throws {
         try await super.setUp()
         StubURLProtocol.reset()
+
+        suiteName = "ReaderViewModelTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
 
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ReaderViewModelTests-\(UUID().uuidString)")
@@ -38,7 +46,8 @@ final class ReaderViewModelTests: XCTestCase {
             loader: PublicationLoader(
                 downloads: BookDownloadRepository(api: api, directory: directory)
             ),
-            positions: positions
+            positions: positions,
+            readerPreferences: ReaderPreferencesStore(defaults: defaults)
         )
     }
 
@@ -47,6 +56,9 @@ final class ReaderViewModelTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
         await model?.flushSaves()
         model = nil
+        defaults?.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        suiteName = nil
         positions = nil
         database = nil
         api = nil
@@ -335,5 +347,115 @@ final class ReaderViewModelTests: XCTestCase {
 
         model.toggleChrome()
         XCTAssertTrue(model.isChromeVisible)
+    }
+
+    // MARK: - Settings
+
+    /// Settings saved while reading one book have to be there for the next one. The sheet writes
+    /// through `model.settings`, so this is the whole persistence path end to end.
+    func testChangingSettingsPersistsThem() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+
+        model.settings.theme = .dark
+        model.settings.fontSize = 1.6
+
+        XCTAssertEqual(
+            ReaderPreferencesStore(defaults: defaults).settings(),
+            ReaderSettings(theme: .dark, fontSize: 1.6)
+        )
+    }
+
+    /// And a book opened afterwards starts in them, rather than at the defaults with the stored
+    /// value only taking effect on the first change.
+    func testStoredSettingsAreAppliedWhenTheBookOpens() async throws {
+        ReaderPreferencesStore(defaults: defaults)
+            .save(ReaderSettings(theme: .dark, fontSize: 1.5, columnCount: .one))
+        try serveMinimalEPUB()
+
+        await model.load()
+
+        XCTAssertEqual(model.settings.fontSize, 1.5)
+        let navigator = try XCTUnwrap(model.navigator)
+        XCTAssertEqual(navigator.settings.fontSize, 1.5)
+        XCTAssertEqual(navigator.settings.columnCount, .one)
+        XCTAssertEqual(navigator.settings.theme, .dark)
+    }
+
+    /// The point of the live sheet: a change reaches the open navigator, not just the store.
+    func testAChangeReachesTheOpenNavigator() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        let navigator = try XCTUnwrap(model.navigator)
+        XCTAssertNotEqual(navigator.settings.fontSize, 2.0)
+
+        model.settings.fontSize = 2.0
+
+        XCTAssertEqual(navigator.settings.fontSize, 2.0)
+        // The same navigator, because a CSS change must not throw away the reader's place.
+        XCTAssertTrue(model.navigator === navigator)
+    }
+
+    /// Writing the same value back must not rebuild anything or touch the store -- the sliders
+    /// emit continuously while being dragged.
+    func testWritingAnUnchangedValueDoesNothing() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        let navigator = try XCTUnwrap(model.navigator)
+
+        model.settings = model.settings
+
+        XCTAssertTrue(model.navigator === navigator)
+        XCTAssertFalse(model.isSettingsModified)
+    }
+
+    /// The vertical margin is the one setting that cannot be submitted to a live navigator: it is
+    /// a content inset, and the spread views only read those when a spread loads. So this one
+    /// rebuilds -- and the rebuild has to land on the same page, which is the part worth pinning.
+    func testTheVerticalMarginRebuildsTheNavigatorAndKeepsThePlace() async throws {
+        try serveMinimalEPUB(serverPosition: #"{"locator":\#(Self.locatorJSON())}"#)
+        await model.load()
+        let first = try XCTUnwrap(model.navigator)
+        let before = first.currentLocation
+        XCTAssertNotNil(before)
+        let requests = StubURLProtocol.received.count
+
+        model.settings.verticalMargin = 24
+
+        let second = try XCTUnwrap(model.navigator)
+        XCTAssertFalse(second === first, "the navigator should have been rebuilt")
+        XCTAssertEqual(second.currentLocation?.href.string, before?.href.string)
+        // Rebuilt from the publication already in hand: no second download, no re-parse.
+        XCTAssertEqual(StubURLProtocol.received.count, requests)
+    }
+
+    /// Reset has to put every field back, not only the ones the sheet happens to show.
+    func testResettingReturnsToTheDefaults() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        model.settings = ReaderSettings(
+            theme: .contrast1,
+            fontFamily: .monospace,
+            fontSize: 3.0,
+            publisherStyles: true,
+            layout: .scrolled,
+            verticalMargin: 40
+        )
+        XCTAssertTrue(model.isSettingsModified)
+
+        model.resetSettings()
+
+        XCTAssertEqual(model.settings, ReaderSettings())
+        XCTAssertFalse(model.isSettingsModified)
+        XCTAssertEqual(ReaderPreferencesStore(defaults: defaults).settings(), ReaderSettings())
+    }
+
+    /// A settings change before the book is open must still be stored. The sheet cannot be
+    /// reached then, but a failed load leaves the model alive and retryable.
+    func testSettingsCanBeChangedBeforeTheBookIsOpen() {
+        model.settings.fontSize = 1.3
+
+        XCTAssertNil(model.navigator)
+        XCTAssertEqual(ReaderPreferencesStore(defaults: defaults).settings().fontSize, 1.3)
     }
 }

@@ -62,6 +62,13 @@ struct ReaderContent: View {
                 Task { await model.go(to: entry) }
             }
         }
+        .sheet(isPresented: $model.isShowingSettings) {
+            ReaderSettingsSheet(
+                settings: $model.settings,
+                isModified: model.isSettingsModified,
+                onReset: model.resetSettings
+            )
+        }
     }
 
     // MARK: - Chrome
@@ -69,8 +76,8 @@ struct ReaderContent: View {
     /// Title and a way out, over the top of the page.
     ///
     /// Only ever at the top: Android's reader also has a bottom bar with a chapter slider and a
-    /// page count, and both of those are later slices -- the slider needs the position work (3d)
-    /// and the count needs the sweeper (3g). A bar with nothing in it would be worse than none.
+    /// page count, and both of those need the sweeper (3g). A bar with nothing in it would be
+    /// worse than none.
     private var chrome: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -98,6 +105,13 @@ struct ReaderContent: View {
                 }
 
                 Spacer(minLength: 0)
+
+                Button { model.isShowingSettings = true } label: {
+                    Image(systemName: "textformat.size")
+                        .font(.body.weight(.medium))
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Reading settings")
 
                 Button { model.isShowingContents = true } label: {
                     Image(systemName: "list.bullet")
