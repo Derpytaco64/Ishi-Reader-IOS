@@ -9,10 +9,10 @@ import SwiftUI
 /// watch change, which is the whole reason to put these controls in front of a book instead of in
 /// the app's own settings drawer.
 ///
-/// Ports `ReaderSettingsSheet.kt`'s structure, section for section. Four of its sections are not
-/// here: Reading Direction and the two manga rows (Phase 7), the position-indicator section (3g,
-/// which needs page counts to show anything), and "Recalculate page count" (3g owns the sweeper
-/// it triggers).
+/// Ports `ReaderSettingsSheet.kt`'s structure, section for section. What is not here: Reading
+/// Direction and the two manga rows (Phase 7), the volume-keys toggle, which has no iOS
+/// counterpart at all (see ``ReaderSettings``), and "Recalculate Page Numbers", which needs the
+/// sweeper it triggers.
 struct ReaderSettingsSheet: View {
 
     @Binding var settings: ReaderSettings
@@ -30,6 +30,7 @@ struct ReaderSettingsSheet: View {
                 textSection
                 layoutSection
                 spacingSection
+                ReaderDisplaySettings(settings: $settings)
             }
             .navigationTitle("Reading")
             .navigationBarTitleDisplayMode(.inline)
@@ -282,6 +283,84 @@ struct ReaderSettingsSheet: View {
     private static func spacingLabel(_ value: Double?) -> String {
         guard let value, value > 0 else { return "Default" }
         return String(format: "%.2f", value)
+    }
+}
+
+/// The Display rows: the chapter-title switch, and what the footer at the bottom of the page
+/// says.
+///
+/// Its own view rather than another `private var` on the sheet, so it can be rendered on its
+/// own: it is the last section of a long form, which puts it below the fold at every size the
+/// screenshot harness captures, and these rows appear and disappear in groups depending on the
+/// mode -- which is exactly the behaviour worth looking at.
+struct ReaderDisplaySettings: View {
+
+    @Binding var settings: ReaderSettings
+
+    var body: some View {
+        Section {
+            Toggle("Show chapter title", isOn: $settings.showChapterTitle)
+
+            // A menu rather than the segmented pickers the rest of the sheet uses: six options,
+            // two of whose labels are four words long, do not fit side by side on a phone.
+            Picker("Position", selection: $settings.positionDisplayMode) {
+                ForEach(PositionDisplayMode.allCases, id: \.self) { mode in
+                    // The sample is the row's real explanation. "Page + Percent" and "Chapter
+                    // Page + Percent" differ only in which page they count, which no label short
+                    // enough to fit conveys; seeing "206 of 272 (75.7%)" next to "4 of 12
+                    // (75.7%)" settles it at a glance.
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(mode.label)
+                        if let sample = mode.sample {
+                            Text(sample)
+                                .font(.caption)
+                                .foregroundStyle(IshiTheme.onSurfaceVariant)
+                        }
+                    }
+                    .tag(mode)
+                }
+            }
+
+            if settings.positionDisplayMode == .custom {
+                // Per-fact placement replaces the single alignment row below: each fact gets its
+                // own slot, several may share one, and any may be switched off.
+                OptionRow(
+                    label: "Percent",
+                    options: PositionSlot.allCases,
+                    selection: $settings.positionPercentSlot,
+                    title: \.label
+                )
+                OptionRow(
+                    label: "Book Page",
+                    options: PositionSlot.allCases,
+                    selection: $settings.positionBookPageSlot,
+                    title: \.label
+                )
+                OptionRow(
+                    label: "Chapter Page",
+                    options: PositionSlot.allCases,
+                    selection: $settings.positionChapterPageSlot,
+                    title: \.label
+                )
+                Toggle("Separate with a middot", isOn: $settings.positionSlotsUseMiddot)
+            } else if settings.positionDisplayMode != .off {
+                OptionRow(
+                    label: "Alignment",
+                    options: PositionDisplayAlignment.allCases,
+                    selection: $settings.positionDisplayAlignment,
+                    title: \.label
+                )
+            }
+        } header: {
+            Text("Display")
+        } footer: {
+            if settings.positionDisplayMode == .custom {
+                Text(settings.positionSlotsUseMiddot
+                    ? "Two facts in the same slot are joined with a middot: \"206 of 272 · 75.7%\"."
+                    : "Two facts in the same slot are joined with parentheses: \"206 of 272 (75.7%)\"."
+                )
+            }
+        }
     }
 }
 

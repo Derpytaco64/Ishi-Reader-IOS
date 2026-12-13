@@ -311,7 +311,9 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3g-1 | The dynamic page count itself, driven by the navigator's viewport | done | |
 | 3g-2 | The page-count cache and its layout fingerprint | done | |
 | 3g-3 | The sweeper: orchestration (a), hidden navigators (b) | done | |
-| 3g-4 | Wiring the sweep to the reader, the footer, and its settings rows | |
+| 3g-4a | What the footer says: the position model and its arithmetic | done (`70fa7e0`) |
+| 3g-4b | The two page overlays, and the Display settings rows | |
+| 3g-4c | Wiring the sweep and the footer to the reader, and "Recalculate Page Numbers" | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
 the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
@@ -557,6 +559,37 @@ state until Phase 5, which owns the per-book rings that actually need the number
 alongside them.
 
 ---
+
+**47. A percent shown next to a page number has to be derived from that page number.** Not from
+the locator's `totalProgression`, which is what every other percentage in the app uses. The two
+measures genuinely disagree: `totalProgression` is chunk-density based and real pages are not, and
+the ratio between them varies chapter to chapter. So "206 of 272 (42.0%)" is two numbers each
+correct for what it measures, which reads as a bug anyway. Android resolved this the same way and
+says so; the port keeps the split exactly — `percent` alone stays on `totalProgression` so it
+agrees with the library screen when no page count exists at all, while `pagePercent` derives its
+percent from the pages beside it. `custom` mode goes further and *always* derives from the pages,
+even with the page cells switched off, so that toggling a cell never moves the percentage.
+
+**48. None of the footer's settings belong in the layout fingerprint.** They decide how a page
+number is displayed; none of them moves a word on the page. The fingerprint keys the page-count
+cache, so including one would throw away a finished sweep of a 500-resource book because the
+reader nudged the footer from centre to right — the most expensive possible response to a cosmetic
+choice. Recorded as a note on `layoutFingerprint` itself, next to the existing one explaining why
+`theme` is absent for the same reason.
+
+**49. `PositionDisplayMode.none` would have been a landmine, so it is `off`.** A Swift enum case
+named `none` shadows `Optional.none`: the day anything holds a `PositionDisplayMode?`, the `.none`
+spelling silently resolves to the empty optional rather than to the case, and the compiler is
+happy either way. Android's `NONE` has no such problem. The reader-facing label was always "Off",
+so the rename costs nothing — and Phase 7 will need an optional of this type when it ports
+`forComicRendering`.
+
+**50. Android's `PositionDisplayMode` doc comment contradicts its own code, and the code wins.**
+The comment describes `PAGE_PERCENT` as showing "a whole-number percent in parentheses, distinct
+from `PERCENT`'s own one-decimal format used everywhere else in the app". Its implementation calls
+the shared `formatPercent` for both, which is one decimal. The port follows the code: one decimal
+everywhere, which is also what `roundPercent` already guarantees on this side. Noted only because
+it decides what iOS renders.
 
 ## What the server source settles (read from Ishi-Read, not inferred)
 
