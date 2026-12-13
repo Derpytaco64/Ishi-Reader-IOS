@@ -296,6 +296,63 @@ fixed set of accent swatches rather than the colour wheel (Phase 8) — the swat
 
 ---
 
+## Phase 3 progress (EPUB reader)
+
+The largest phase, taken in slices small enough that a CI failure names its own cause.
+
+| Slice | What it covers | State |
+|---|---|---|
+| 3a | Pin Readium, and prove it parses an EPUB | done (`2c40335`) |
+| 3b | Download a book and open it as a `Publication` | done (`c76ed59`) |
+| 3c | `EPUBNavigatorViewController` on screen, Read button wired, chrome tap/fade, safe area | next |
+| 3d | Position save/restore and the return-to-position bar | |
+| 3e | TOC panel with chapter titles | |
+| 3f | Reader settings sheet mapped onto `EPUBPreferences` | |
+| 3g | Dynamic page count and the exact-page sweeper | |
+
+**The reader opens a local file, never the server's manifest.** Settled by reading both sides:
+the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
+original bytes at all, which is why Ishi-Read's Next.js app grew `/api/books/download` — a route
+that exists *for the Android client* and says so in its own comment. Android started on the
+remote-manifest path and moved off it; iOS starts where Android ended up.
+
+### Things worth recording
+
+**16. 3.11.1 does not need an HTTP server for EPUB, and `ReadiumAdapterGCDWebServer` is
+deprecated outright.** It was added in 3a with a comment asserting the navigator needs one. The
+toolkit's own changelog for this line says the PDF navigator was the last component that did, and
+to remove the dependency; `EPUBNavigatorViewController`'s `httpServer:` initialiser is deprecated
+and documented as *ignored*. Resources reach the web view through a custom URL scheme handler
+instead. Only `CBZNavigatorViewController` still wants a server, and Phase 7 will not use it —
+Android renders comics as a fixed-layout publication through the EPUB navigator, which is the
+same route here. Verified against the 3.11.1 tag's own sources, not from memory.
+
+**17. A `Content-Length` mismatch is only evidence of truncation in one direction.** A short
+download is refused, because a truncated file renamed into place becomes a permanently broken book:
+every later open reads the cache and never re-fetches. But that header counts bytes *on the wire*,
+and a self-hosted instance behind a gzipping reverse proxy legitimately leaves a larger file on
+disk once URLSession decompresses it. Refusing on inequality would have made every book on such a
+server unopenable — a far worse failure than the one being guarded against.
+
+**18. No `.part` file, unlike Android.** Android streams bytes into the destination itself, so it
+has to write `<key>.part` and rename on completion, and every directory listing has to filter
+those out. `URLSession.download` already writes to its own temporary location, so the move into
+place *is* the commit and a partial copy can never appear in the books directory. The guard was
+ported as a comment explaining why it is absent rather than as code.
+
+**19. Downloads live in Application Support, not Caches.** iOS reclaims Caches under disk
+pressure whenever it likes, including while a book is open, and a publication whose file vanishes
+mid-read is a crash with no explanation. Excluded from backup instead, since every byte of it is
+re-downloadable. Android's equivalent uses `filesDir` for the same reason.
+
+**20. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+a finished file and nothing else; progress means a task delegate whose interaction with that
+convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
+state until Phase 5, which owns the per-book rings that actually need the number and can check it
+alongside them.
+
+---
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android

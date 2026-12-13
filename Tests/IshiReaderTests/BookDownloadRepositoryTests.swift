@@ -209,8 +209,9 @@ final class BookDownloadRepositoryTests: XCTestCase {
     }
 
     func testAServerRefusalLeavesNoFile() async {
-        serve(Data(#"{"error":"Publication file not found"}"#.utf8), status: 404,
-              contentType: "application/json")
+        serve(Data(#"{"error":"Publication file not found"}"#.utf8),
+              contentType: "application/json",
+              status: 404)
 
         do {
             _ = try await downloads.ensureDownloaded(manifestURL: manifestURL)
@@ -229,7 +230,7 @@ final class BookDownloadRepositoryTests: XCTestCase {
     /// A failed download must not poison the cache: the next attempt has to try the server again
     /// rather than resolve to whatever the failure left.
     func testAFailedDownloadCanBeRetried() async throws {
-        serve(Data(#"{"error":"nope"}"#.utf8), status: 500, contentType: "application/json")
+        serve(Data(#"{"error":"nope"}"#.utf8), contentType: "application/json", status: 500)
         _ = try? await downloads.ensureDownloaded(manifestURL: manifestURL)
 
         serve(epub, filename: "minimal.epub")
