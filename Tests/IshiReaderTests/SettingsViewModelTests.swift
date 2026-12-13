@@ -23,14 +23,19 @@ final class SettingsViewModelTests: XCTestCase {
         model = SettingsViewModel(libraryPrefs: prefs)
     }
 
-    override func tearDown() {
+    /// The pending patch is awaited rather than abandoned. `setTheme` and friends return before
+    /// their patch is sent, so a drain still in flight when the next test installs *its* stub
+    /// posts this test's settings into that one -- which is how a suite that had been passing
+    /// began failing at random on the shelf-order cases, with an order no test had asked for.
+    override func tearDown() async throws {
+        await model?.waitForPatches()
         StubURLProtocol.reset()
         server = nil
         model = nil
         prefs = nil
         api = nil
         database = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     /// Installs a prefs endpoint that remembers what it is sent. A static stub would re-serve

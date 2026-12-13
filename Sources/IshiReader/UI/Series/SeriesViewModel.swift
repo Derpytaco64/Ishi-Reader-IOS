@@ -206,7 +206,17 @@ public final class SeriesViewModel {
                 right: rest.count > 1 ? rest[1] : nil
             )
         }
-        .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        .sorted { lhs, rhs in
+            let byName = lhs.name.localizedCompare(rhs.name)
+            if byName != .orderedSame { return byName == .orderedAscending }
+            // A series held in both editions produces two slots with the same name, and these
+            // come out of a dictionary whose iteration order is seeded per process -- so without
+            // a tie-break the two swap places between launches, and the grid a reader learned
+            // the shape of is laid out differently the next time they open it. The ebook leads,
+            // as the edition the series is named after everywhere else.
+            if lhs.isAudiobook != rhs.isAudiobook { return !lhs.isAudiobook }
+            return lhs.key < rhs.key
+        }
     }
 
     // MARK: - Covers

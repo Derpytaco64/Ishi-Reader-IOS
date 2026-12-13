@@ -106,6 +106,18 @@ final class SeriesViewModelTests: XCTestCase {
         XCTAssertEqual(slots.map(\.name), ["apple", "Mango", "Zebra"])
     }
 
+    /// Both editions of one series carry the same name, so sorting on the name alone left their
+    /// order to a dictionary whose iteration is seeded per process: the two swapped places
+    /// between launches, and two consecutive screenshot runs laid the same grid out differently.
+    func testTheTwoEditionsOfOneSeriesKeepAFixedOrder() {
+        let books = [volume("Dungeon", 1, audiobook: true), volume("Dungeon", 1)]
+
+        for input in [books, books.reversed()] {
+            let slots = SeriesViewModel.slots(from: Array(input))
+            XCTAssertEqual(slots.map(\.title), ["Dungeon", "Dungeon (Audiobook)"])
+        }
+    }
+
     /// The heading has to say which edition it is, since both can be on screen at once.
     func testAnAudiobookSlotSaysSoInItsTitle() {
         let slots = SeriesViewModel.slots(from: [volume("Dungeon", 1, audiobook: true)])
