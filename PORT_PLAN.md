@@ -695,7 +695,7 @@ trade than a faint sub-second spinner.
 | Slice | What it covers | State |
 |---|---|---|
 | 4a | The local-first store for one id-keyed list, and the repository over it | done |
-| 4b | The palette, and the controller that keeps the page decorated | |
+| 4b | The palette, and the controller that keeps the page decorated | done |
 | 4c | The selection menu, and the colour popover it opens | |
 | 4d | The annotations panel: rows, filter, book-order sort, jump + flash | |
 | 4e | The note editor | |

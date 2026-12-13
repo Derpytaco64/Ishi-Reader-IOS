@@ -1,0 +1,252 @@
+import XCTest
+import SwiftUI
+import ReadiumNavigator
+import ReadiumShared
+@testable import IshiReader
+
+/// What reaches the navigator. The store is tested next door; this is about the translation from
+/// three stored lists into three decoration groups, which is where a highlight either appears on
+/// the page or silently does not.
+@MainActor
+final class AnnotationsControllerTests: XCTestCase {
+
+    /// Records what was pushed, which is the only thing worth asserting about a navigator here --
+    /// whether a decoration actually renders is a device question, and no simulator test can
+    /// answer it either.
+    private final class FakeNavigator: DecorableNavigator {
+        var applied: [(group: DecorationGroup, decorations: [Decoration])] = []
+
+        func apply(decorations: [Decoration], in group: DecorationGroup) {
+            applied.append((group, decorations))
+        }
+
+        func supports(decorationStyle style: Decoration.Style.Id) -> Bool { true }
+
+        func observeDecorationInteractions(
+            inGroup group: DecorationGroup,
+            onActivated: @escaping OnActivatedCallback
+        ) {}
+
+        /// The last list submitted for `group`, which is what the group currently shows.
+        func current(_ group: DecorationGroup) -> [Decoration] {
+            applied.last { $0.group == group }?.decorations ?? []
+        }
+
+        func pushes(to group: DecorationGroup) -> [[Decoration]] {
+            applied.filter { $0.group == group }.map(\.decorations)
+        }
+    }
+
+    private var server: StubAnnotationServer!
+    private var database: IshiDatabase!
+    private var repository: AnnotationsRepository!
+    private var navigator: FakeNavigator!
+    private var controller: AnnotationsController!
+
+    private let manifestURL = "http://server:15080/books/one/manifest.json"
+
+    override func setUp() async throws {
+        try await super.setUp()
+        StubURLProtocol.reset()
+        // A server that remembers. A static stub answering with an empty list would make every
+        // test here fail against a *correct* store: a save pushes, the queue clears, and the next
+        // read then adopts the server's empty list over what was just written. See
+        // `StubAnnotationServer`.
+        server = StubAnnotationServer()
+        server.install()
+
+        database = try IshiDatabase.inMemory()
+        repository = AnnotationsRepository(api: try await makeStubbedAPIClient(), database: database)
+        navigator = FakeNavigator()
+        controller = AnnotationsController(
+            repository: repository,
+            manifestURL: manifestURL,
+            // Three blinks of 200ms is right on a phone and wrong in a test suite.
+            flash: .init(count: 2, on: .milliseconds(1), off: .milliseconds(1)),
+            chapterTitleFor: { _ in "Chapter One" }
+        )
+        await controller.start(navigator: navigator)
+    }
+
+    override func tearDown() {
+        StubURLProtocol.reset()
+        controller = nil
+        navigator = nil
+        server = nil
+        repository = nil
+        database = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func locator(_ href: String = "chapter1.xhtml", quote: String = "a sentence") -> Locator {
+        Locator(
+            href: AnyURL(string: href)!,
+            mediaType: .xhtml,
+            text: Locator.Text(highlight: quote)
+        )
+    }
+
+    /// Compared as hex rather than as `UIColor`: two colours built the same way should compare
+    /// equal, but `UIColor`'s equality also takes the colour space it was constructed in, and
+    /// these come through `UIColor(SwiftUI.Color)`. The hex is what the palette actually promises.
+    private func tintHex(of decoration: Decoration) -> String? {
+        guard let tint = (decoration.style.config as? Decoration.Style.HighlightConfig)?.tint else {
+            return nil
+        }
+        return Color(uiColor: tint).hexString
+    }
+
+    private func hex(_ value: UInt32) -> String {
+        String(format: "#%06X", value)
+    }
+
+    // MARK: - Groups and tints
+
+    func testEachKindGoesToItsOwnGroupWithItsOwnTint() async throws {
+        await controller.addHighlight(at: locator(), color: .blue)
+        await controller.addBookmark(at: locator("chapter2.xhtml"))
+        await controller.addNote(at: locator("chapter3.xhtml"), text: "a thought")
+
+        let highlights = navigator.current(AnnotationsController.Group.highlights)
+        let bookmarks = navigator.current(AnnotationsController.Group.bookmarks)
+        let notes = navigator.current(AnnotationsController.Group.notes)
+
+        XCTAssertEqual(highlights.count, 1)
+        XCTAssertEqual(bookmarks.count, 1)
+        XCTAssertEqual(notes.count, 1)
+
+        XCTAssertEqual(tintHex(of: highlights[0]), hex(HighlightColor.blue.hex))
+        XCTAssertEqual(tintHex(of: bookmarks[0]), hex(AnnotationTint.bookmark))
+        XCTAssertEqual(tintHex(of: notes[0]), hex(AnnotationTint.note))
+    }
+
+    /// A decoration's id is the annotation's own, with no group prefix: an activation event
+    /// carries the group name too, so there is nothing to disambiguate.
+    func testADecorationCarriesTheAnnotationsOwnID() async throws {
+        await controller.addHighlight(at: locator())
+
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+        XCTAssertEqual(navigator.current(AnnotationsController.Group.highlights).first?.id, id)
+    }
+
+    func testTheQuotedPassageReachesTheDecoration() async throws {
+        await controller.addHighlight(at: locator(quote: "the sentence to anchor on"))
+
+        let decoration = try XCTUnwrap(navigator.current(AnnotationsController.Group.highlights).first)
+        // What Readium fuzzy-searches the page's text for. Without it a decoration reaches the
+        // navigator and then fails to anchor, which looks identical to a rendering fault.
+        XCTAssertEqual(decoration.locator.text.highlight, "the sentence to anchor on")
+    }
+
+    /// An annotation whose stored locator this toolkit cannot parse is dropped before the
+    /// navigator rather than handed over as something unplaceable.
+    func testAnUnreadableLocatorIsDroppedRatherThanPushed() async throws {
+        // Seeded server-side rather than saved through the client: the point is an annotation
+        // this build cannot place, which is a thing another client wrote.
+        server.seed(StubAnnotationServer.highlights, .object([
+            "id": .string("broken"),
+            "color": .string("yellow"),
+            "createdAt": .int(1),
+            "locator": .string("not a locator"),
+        ]))
+        await controller.refresh()
+
+        XCTAssertEqual(controller.highlights.count, 1, "it is still in the list and the panel")
+        XCTAssertTrue(
+            navigator.current(AnnotationsController.Group.highlights).isEmpty,
+            "but nothing unplaceable is pushed"
+        )
+    }
+
+    // MARK: - The diff
+
+    /// `apply(decorations:in:)` diffs against the last list for the group, so an unforced re-push
+    /// of an unchanged list does nothing. A forced one clears first, which is what makes the
+    /// second call a real list of insertions.
+    func testAForcedReapplyClearsEachGroupFirst() async throws {
+        await controller.addHighlight(at: locator())
+        navigator.applied.removeAll()
+
+        controller.reapplyDecorations()
+
+        let pushes = navigator.pushes(to: AnnotationsController.Group.highlights)
+        XCTAssertEqual(pushes.count, 2, "a clear and then the list")
+        XCTAssertTrue(pushes[0].isEmpty)
+        XCTAssertEqual(pushes[1].count, 1)
+    }
+
+    // MARK: - Editing
+
+    func testRecolouringKeepsTheSameAnnotation() async throws {
+        await controller.addHighlight(at: locator(), color: .yellow)
+        let id = try XCTUnwrap(controller.highlights.first?.id)
+        let createdAt = try XCTUnwrap(controller.highlights.first?.createdAt)
+
+        await controller.setColor(.purple, forHighlight: id)
+
+        XCTAssertEqual(controller.highlights.count, 1, "a recolour is an edit, not a replacement")
+        XCTAssertEqual(controller.highlights.first?.id, id)
+        XCTAssertEqual(controller.highlights.first?.color, "purple")
+        XCTAssertEqual(controller.highlights.first?.createdAt, createdAt, "and keeps its own timestamp")
+        XCTAssertEqual(
+            tintHex(of: try XCTUnwrap(navigator.current(AnnotationsController.Group.highlights).first)),
+            hex(HighlightColor.purple.hex)
+        )
+    }
+
+    func testEditingANoteStampsUpdatedAtAndLeavesCreatedAt() async throws {
+        await controller.addNote(at: locator(), text: "first")
+        let note = try XCTUnwrap(controller.notes.first)
+        XCTAssertNil(note.updatedAt, "a new note has never been edited")
+
+        await controller.setText("second", forNote: note.id)
+
+        let edited = try XCTUnwrap(controller.notes.first)
+        XCTAssertEqual(edited.text, "second")
+        XCTAssertEqual(edited.createdAt, note.createdAt)
+        XCTAssertNotNil(edited.updatedAt)
+    }
+
+    func testDeletingRemovesItFromTheListAndThePage() async throws {
+        await controller.addBookmark(at: locator())
+        let id = try XCTUnwrap(controller.bookmarks.first?.id)
+
+        await controller.deleteBookmark(id: id)
+
+        XCTAssertTrue(controller.bookmarks.isEmpty)
+        XCTAssertTrue(navigator.current(AnnotationsController.Group.bookmarks).isEmpty)
+    }
+
+    func testTheChapterTitleIsResolvedAtCreation() async throws {
+        await controller.addHighlight(at: locator())
+        XCTAssertEqual(controller.highlights.first?.chapterTitle, "Chapter One")
+    }
+
+    // MARK: - The flash
+
+    func testTheFlashBlinksInItsOwnGroupAndClearsUp() async throws {
+        controller.flashLocator(locator())
+        await controller.flashTask?.value
+
+        let pushes = navigator.pushes(to: AnnotationsController.Group.flash)
+        // Two blinks: on, off, on, off, and the clear the task leaves behind on its way out.
+        XCTAssertEqual(pushes.map(\.count), [1, 0, 1, 0, 0])
+        XCTAssertTrue(
+            navigator.pushes(to: AnnotationsController.Group.highlights).isEmpty,
+            "a blink must never touch the groups the real annotations live in"
+        )
+    }
+
+    func testASecondFlashCancelsTheFirst() async throws {
+        controller.flashLocator(locator())
+        let first = controller.flashTask
+
+        controller.flashLocator(locator("chapter2.xhtml"))
+        XCTAssertTrue(first?.isCancelled == true, "two blink sequences must not race each other")
+
+        await controller.flashTask?.value
+        XCTAssertTrue(navigator.current(AnnotationsController.Group.flash).isEmpty)
+    }
+}
