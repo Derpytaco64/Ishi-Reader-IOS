@@ -446,6 +446,61 @@ public extension ReaderSettings {
     }
 }
 
+// MARK: - Layout fingerprint
+
+public extension ReaderSettings {
+
+    /// Everything that can change where a page break falls, as one string.
+    ///
+    /// The cache key for a full-book page-count sweep: the same book at the same fingerprint has
+    /// the same page count, so a sweep is done once per book per layout per device and replayed
+    /// instantly after that.
+    ///
+    /// `width` and `height` are the navigator's laid-out content area in points. They are as much
+    /// a layout input as any user setting -- they feed Readium's own column heuristic -- even
+    /// though the reader never sets them directly, which is why rotating the device or opening a
+    /// Split View invalidates the sweep rather than silently reusing a portrait one.
+    ///
+    /// **``theme`` is deliberately absent.** Colours do not reflow text, so re-sweeping a
+    /// 500-resource book because the reader switched to Sepia would be minutes of work for an
+    /// identical answer.
+    ///
+    /// **``columnCount`` is deliberately present, where Android's fingerprint has no such
+    /// field.** It could not: its toolkit offered only `AUTO`. Here one column and two are a
+    /// factor-of-two difference in the page count, so leaving it out would serve a two-column
+    /// sweep to a one-column reader.
+    ///
+    /// Every number is formatted to a fixed number of decimals rather than interpolated. A
+    /// `Double`'s default description is shortest-round-trip, so two values a slider step apart
+    /// can print to different lengths and -- worse -- an arithmetic result that is visually 1.5
+    /// can print as `1.5000000000000002` and miss its own cache entry.
+    func layoutFingerprint(width: Double, height: Double) -> String {
+        [
+            fontFamily?.rawValue ?? "-",
+            Self.number(fontSize),
+            textAlign?.rawValue ?? "-",
+            lineHeight?.rawValue ?? "-",
+            Self.number(paragraphSpacing),
+            Self.number(paragraphIndent),
+            Self.number(wordSpacing),
+            Self.number(letterSpacing),
+            hyphens.map { $0 ? "y" : "n" } ?? "-",
+            publisherStyles ? "y" : "n",
+            layout.rawValue,
+            columnCount.rawValue,
+            Self.number(pageMargins),
+            Self.number(verticalMargin),
+            Self.number(width),
+            Self.number(height),
+        ].joined(separator: "|")
+    }
+
+    private static func number(_ value: Double?) -> String {
+        guard let value else { return "-" }
+        return String(format: "%.3f", value)
+    }
+}
+
 // MARK: - Ranges
 
 /// The bounds the settings sheet moves within, taken from `EPUBPreferencesEditor`'s own

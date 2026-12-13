@@ -249,3 +249,123 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertEqual(ReaderColumnCount.two.rawValue, "two")
     }
 }
+
+/// The cache key for a page-count sweep. Getting this wrong is not a crash -- it is either a
+/// sweep that is redone for no reason, or worse, page numbers from a layout the reader is not
+/// looking at.
+final class ReaderSettingsFingerprintTests: XCTestCase {
+
+    private let size = (width: 393.0, height: 852.0)
+
+    private func fingerprint(
+        _ settings: ReaderSettings,
+        width: Double? = nil,
+        height: Double? = nil
+    ) -> String {
+        settings.layoutFingerprint(width: width ?? size.width, height: height ?? size.height)
+    }
+
+    func testTheSameSettingsGiveTheSameFingerprint() {
+        let a = ReaderSettings(fontFamily: .serif, fontSize: 1.2, lineHeight: .normal)
+        let b = ReaderSettings(fontFamily: .serif, fontSize: 1.2, lineHeight: .normal)
+
+        XCTAssertEqual(fingerprint(a), fingerprint(b))
+    }
+
+    /// Every field that can move a page break has to change the key. A miss here serves a stale
+    /// sweep, which shows wrong page numbers rather than merely slow ones.
+    func testEveryLayoutAffectingFieldChangesTheFingerprint() {
+        let base = ReaderSettings()
+        let variants: [(String, ReaderSettings)] = [
+            ("fontFamily", ReaderSettings(fontFamily: .monospace)),
+            ("fontSize", ReaderSettings(fontSize: 1.1)),
+            ("textAlign", ReaderSettings(textAlign: .justify)),
+            ("lineHeight", ReaderSettings(lineHeight: .relaxed)),
+            ("paragraphSpacing", ReaderSettings(paragraphSpacing: 0.3)),
+            ("paragraphIndent", ReaderSettings(paragraphIndent: 0.4)),
+            ("wordSpacing", ReaderSettings(wordSpacing: 0.2)),
+            ("letterSpacing", ReaderSettings(letterSpacing: 0.1)),
+            ("hyphens", ReaderSettings(hyphens: true)),
+            ("publisherStyles", ReaderSettings(publisherStyles: true)),
+            ("layout", ReaderSettings(layout: .scrolled)),
+            ("columnCount", ReaderSettings(columnCount: .two)),
+            ("pageMargins", ReaderSettings(pageMargins: 2.0)),
+            ("verticalMargin", ReaderSettings(verticalMargin: 16)),
+        ]
+
+        for (field, variant) in variants {
+            XCTAssertNotEqual(
+                fingerprint(base), fingerprint(variant),
+                "\(field) does not reach the fingerprint, so a sweep would be reused across it"
+            )
+        }
+    }
+
+    /// Column count is in the fingerprint where Android's has no such field -- its toolkit only
+    /// offered Auto. One column and two are a factor-of-two difference in the page count, so
+    /// this is the entry that would be most visibly wrong if it were missing.
+    func testColumnCountIsPartOfTheFingerprint() {
+        XCTAssertNotEqual(
+            fingerprint(ReaderSettings(columnCount: .one)),
+            fingerprint(ReaderSettings(columnCount: .two))
+        )
+    }
+
+    /// The viewport is as much a layout input as any setting, which is why rotating the device
+    /// re-sweeps instead of reusing the portrait measurement.
+    func testTheViewportSizeIsPartOfTheFingerprint() {
+        let settings = ReaderSettings()
+
+        XCTAssertNotEqual(fingerprint(settings), fingerprint(settings, width: 852, height: 393))
+        XCTAssertNotEqual(fingerprint(settings), fingerprint(settings, height: 800))
+    }
+
+    /// Colours do not reflow text. Re-sweeping a 500-resource book because the reader picked
+    /// Sepia would be minutes of work for an identical answer.
+    func testTheThemeIsNotPartOfTheFingerprint() {
+        let light = ReaderSettings(theme: .light)
+        let dark = ReaderSettings(theme: .dark, customBackgroundHex: "#123456")
+
+        XCTAssertEqual(fingerprint(light), fingerprint(dark))
+        XCTAssertEqual(fingerprint(light), fingerprint(ReaderSettings()))
+    }
+
+    /// Formatting, not interpolation: a `Double`'s default description is shortest-round-trip, so
+    /// an arithmetic result that is visually 1.5 can print as `1.5000000000000002` and miss its
+    /// own cache entry on the very next open.
+    func testArithmeticNoiseDoesNotChangeTheFingerprint() {
+        let exact = ReaderSettings(fontSize: 1.5)
+        let drifted = ReaderSettings(fontSize: 0.1 + 0.2 + 1.2)
+
+        XCTAssertNotEqual(1.5, 0.1 + 0.2 + 1.2, "the premise of this test is floating-point drift")
+        XCTAssertEqual(fingerprint(exact), fingerprint(drifted))
+    }
+
+    /// An unset field and a set one must not collide -- "no alignment chosen" and "left" render
+    /// differently, so they cannot share a key.
+    func testAnUnsetFieldIsDistinctFromASetOne() {
+        XCTAssertNotEqual(
+            fingerprint(ReaderSettings(textAlign: nil)),
+            fingerprint(ReaderSettings(textAlign: .start))
+        )
+        XCTAssertNotEqual(
+            fingerprint(ReaderSettings(pageMargins: nil)),
+            fingerprint(ReaderSettings(pageMargins: 0))
+        )
+    }
+
+    /// The fingerprint is half of a cache key whose halves are joined by a newline, so it must
+    /// not contain one or the two halves could be read apart in the wrong place.
+    func testTheFingerprintContainsNoNewline() {
+        let settings = ReaderSettings(
+            theme: .custom,
+            customBackgroundHex: "#000000",
+            fontFamily: .openDyslexic,
+            fontSize: 2.4,
+            textAlign: .justify,
+            lineHeight: .relaxed
+        )
+
+        XCTAssertFalse(fingerprint(settings).contains("\n"))
+    }
+}
