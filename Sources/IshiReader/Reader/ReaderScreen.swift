@@ -41,62 +41,75 @@ struct ReaderContent: View {
         ReaderPageColors(settings: model.settings)
     }
 
+    /// The chrome is the layout root, and the page is a *background* behind it.
+    ///
+    /// Not a `ZStack` of the three, which is what this was. A sibling that ignores the safe area
+    /// consumes it for the whole stack, so the chrome was laid out edge to edge: the back button
+    /// and the book's title sat under the Dynamic Island, and -- once there was anything down
+    /// there -- the position footer and the scrub bar sat under the home indicator. A background
+    /// never changes the layout of what it is behind, so the page can go full-bleed while the
+    /// chrome keeps its insets.
     var body: some View {
-        ZStack {
-            // Under the navigator, so the margins Readium leaves around the text are the reader's
-            // colour rather than a flash of whatever was behind the screen.
-            IshiTheme.background.ignoresSafeArea()
-
-            if let navigator = model.navigator {
-                // `ignoresSafeArea` because the navigator's own content insets already account
-                // for the safe area -- letting SwiftUI inset it as well would double the margin
-                // at the top and bottom of every page.
-                EPUBNavigatorView(navigator: navigator)
-                    .ignoresSafeArea()
+        chrome
+            .overlay {
+                if model.isLoading { loading }
+                if let message = model.errorMessage { failure(message) }
             }
-
-            if model.isLoading { loading }
-            if let message = model.errorMessage { failure(message) }
-
-            chrome
-        }
-        // Hidden with the chrome, so a page of text is the whole screen. Readium's default content
-        // insets are sized to survive this without reflowing the page.
-        .statusBarHidden(!model.isChromeVisible)
-        .animation(.easeInOut(duration: 0.2), value: model.isChromeVisible)
-        .animation(.easeInOut(duration: 0.2), value: model.returnLocator)
-        .animation(.easeInOut(duration: 0.2), value: model.footer)
-        .sheet(isPresented: $model.isShowingContents) {
-            ContentsPanel(entries: model.tableOfContents) { entry in
-                Task { await model.go(to: entry) }
+            .background { page }
+            // Hidden with the chrome, so a page of text is the whole screen. Readium's default
+            // content insets are sized to survive this without reflowing the page.
+            .statusBarHidden(!model.isChromeVisible)
+            .animation(.easeInOut(duration: 0.2), value: model.isChromeVisible)
+            .animation(.easeInOut(duration: 0.2), value: model.returnLocator)
+            .animation(.easeInOut(duration: 0.2), value: model.footer)
+            .sheet(isPresented: $model.isShowingContents) {
+                ContentsPanel(entries: model.tableOfContents) { entry in
+                    Task { await model.go(to: entry) }
+                }
             }
-        }
-        .sheet(isPresented: $model.isShowingSettings) {
-            ReaderSettingsSheet(
-                settings: $model.settings,
-                isModified: model.isSettingsModified,
-                onReset: model.resetSettings,
-                onRecalculate: model.recalculatePageCounts
-            )
-        }
-        // Measuring a book holds several hidden web views, and iOS answers memory pressure by
-        // killing the app rather than by slowing it down -- which, for a reader, means losing
-        // their place. So the sweep gives them back whenever the app is not in front, and picks up
-        // where it left off on return.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                model.resumeSweep()
-            } else {
+            .sheet(isPresented: $model.isShowingSettings) {
+                ReaderSettingsSheet(
+                    settings: $model.settings,
+                    isModified: model.isSettingsModified,
+                    onReset: model.resetSettings,
+                    onRecalculate: model.recalculatePageCounts
+                )
+            }
+            // Measuring a book holds several hidden web views, and iOS answers memory pressure by
+            // killing the app rather than by slowing it down -- which, for a reader, means losing
+            // their place. So the sweep gives them back whenever the app is not in front, and picks up
+            // where it left off on return.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    model.resumeSweep()
+                } else {
+                    model.suspendSweep()
+                }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didReceiveMemoryWarningNotification
+                )
+            ) { _ in
                 model.suspendSweep()
             }
+    }
+
+    /// The book, and the colour behind it.
+    ///
+    /// `ignoresSafeArea` because the navigator's own content insets already account for the safe
+    /// area -- letting SwiftUI inset it as well would double the margin at the top and bottom of
+    /// every page. The colour is under the navigator so that the margins Readium leaves around
+    /// the text are the reader's own rather than a flash of whatever was behind the screen.
+    private var page: some View {
+        ZStack {
+            IshiTheme.background
+
+            if let navigator = model.navigator {
+                EPUBNavigatorView(navigator: navigator)
+            }
         }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIApplication.didReceiveMemoryWarningNotification
-            )
-        ) { _ in
-            model.suspendSweep()
-        }
+        .ignoresSafeArea()
     }
 
     // MARK: - Chrome
@@ -143,6 +156,9 @@ struct ReaderContent: View {
             // the page numbers.
             if model.isChromeVisible, model.canScrub { scrubBar }
         }
+        // Explicit, because this is now the layout root and the page behind it is sized to it:
+        // a chrome that did not fill the screen would crop the book to its own width.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Drag to anywhere in the book.

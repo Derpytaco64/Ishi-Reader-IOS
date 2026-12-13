@@ -148,6 +148,12 @@ enum ScreenshotHarness {
                 // Belt and braces with the window's own style, so a view reading `colorScheme`
                 // from the environment and one reading the trait collection agree.
                 .environment(\.colorScheme, appearance.colorScheme)
+                // The app tints its whole hierarchy with the reader's accent, and until this was
+                // here no screenshot did: every toggle, slider and link in every capture was
+                // drawn in SwiftUI's default blue and green, which is a colour the app never
+                // shows. Applied outermost, so a screen that sets its own accent -- the settings
+                // screen, which exists to vary it -- still overrides this from the inside.
+                .tint(IshiTheme.accent(AppSettings().accentColor))
         )
         controller.view.frame = bounds
         controller.overrideUserInterfaceStyle = appearance.interfaceStyle

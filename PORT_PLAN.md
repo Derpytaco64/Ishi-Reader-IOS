@@ -314,7 +314,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3g-4a | What the footer says: the position model and its arithmetic | done (`70fa7e0`) |
 | 3g-4b | The two page overlays, and the Display settings rows | done (`306d29c`) |
 | 3g-4c | Wiring the sweep and the footer to the reader, and "Recalculate Page Numbers" | done (`b5c5dc1`) |
-| 3h | The chapter scrub bar, the last piece of Android's reader chrome | |
+| 3h | The chapter scrub bar, the last piece of Android's reader chrome | done (`c654623`) |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
 the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
@@ -625,6 +625,33 @@ measurer is a `WKWebView` holding a rendered resource, and iOS answers memory pr
 the app rather than by slowing it down -- which for a reader means losing their place. Hence also
 the two things Android has no need of: the sweep is dismantled when the app leaves the foreground,
 and again on a memory warning.
+
+**55. The reader's chrome had been ignoring the safe area since 3c, and only the footer made it
+visible.** `ReaderContent` was a `ZStack` of three things, two of which called `ignoresSafeArea()`.
+A sibling that ignores the safe area consumes it for the whole stack, so the chrome was laid out
+edge to edge -- the back button and the book's title sat under the Dynamic Island. Nothing caught
+it for five slices because the screenshots had no safe area at all until 3e (finding 38), and the
+screens reviewed after that fix were sheets, which get their insets from a `NavigationStack`. The
+first capture with anything at the *bottom* of the reader made it unmissable: the position footer
+and the scrub bar were under the home indicator. The fix is structural -- the chrome is the layout
+root and the page is a `background` behind it, because a background never changes the layout of
+what it is behind, so the page can go full-bleed while the chrome keeps its insets.
+
+**56. No screenshot had ever been drawn with the app's accent colour.** The app tints its whole
+hierarchy through `ishiTheme`, which the harness never applied, so every toggle, slider and link
+in every capture rendered in SwiftUI's default blue and green -- colours the app does not use.
+Only the settings screenshots looked right, because that screen varies the accent deliberately and
+so applies the modifier itself. Now applied in the harness, outermost, so a screen setting its own
+accent still overrides it from the inside. The second defect this phase found in the instrument
+rather than in the app, after the missing safe area.
+
+**57. The indeterminate sweep spinner is faint on a dark theme, and is left that way.** A
+`ProgressView`'s activity indicator draws its segments at graduated alpha, so a yellow-on-black
+theme renders it as dim olive. Replacing it with a hand-drawn rotating arc would fix the colour --
+but it would need `@State` and a repeating animation, which is exactly what makes a snapshot
+non-deterministic, and the state lasts only as long as one SQLite read: `loadingProgress` is nil
+only between `markLoading()` and the sweeper's first progress report. A flaky harness is a worse
+trade than a faint sub-second spinner.
 
 ## What the server source settles (read from Ishi-Read, not inferred)
 
