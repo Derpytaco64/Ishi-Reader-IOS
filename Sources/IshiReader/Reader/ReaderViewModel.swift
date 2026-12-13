@@ -277,8 +277,8 @@ public final class ReaderViewModel {
                 publication: publication,
                 initialLocation: location,
                 config: EPUBNavigatorViewController.Configuration(
-                    editingActions: ReaderSelectionActions.all,
                     preferences: storedSettings.toEPUBPreferences(),
+                    editingActions: ReaderSelectionActions.all,
                     contentInset: Self.contentInsets(addingVerticalMargin: storedSettings.verticalMargin)
                 )
             )
