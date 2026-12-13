@@ -18,6 +18,7 @@ public final class AppEnvironment {
     public let library: LibraryRepository
     public let libraryPrefs: LibraryPrefsRepository
     public let positions: PositionRepository
+    public let downloads: BookDownloadRepository
 
     public init(preferences: AppPreferences, api: APIClient, database: IshiDatabase) {
         self.preferences = preferences
@@ -27,6 +28,7 @@ public final class AppEnvironment {
         self.library = LibraryRepository(api: api, database: database)
         self.libraryPrefs = LibraryPrefsRepository(api: api, database: database)
         self.positions = PositionRepository(api: api, database: database)
+        self.downloads = BookDownloadRepository(api: api)
     }
 
     /// The real graph, for the running app.

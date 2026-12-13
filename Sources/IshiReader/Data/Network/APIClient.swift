@@ -108,12 +108,24 @@ public actor APIClient {
     ///
     /// The returned file lives in a temporary location and must be moved before this function is
     /// called again.
-    public func download(_ endpoint: Endpoint) async throws -> URL {
+    ///
+    /// No byte progress: the async `download(for:)` hands back a finished file and nothing else,
+    /// and reporting progress means a task delegate whose interaction with that convenience is
+    /// not something this project can verify without a device. Phase 5 owns download progress --
+    /// the per-book rings need it, and it can be built and checked alongside them.
+    public func download(_ endpoint: Endpoint) async throws -> DownloadedFile {
         let request = try urlRequest(for: endpoint)
         do {
             let (fileURL, response) = try await session.download(for: request)
-            try check(response, body: nil, endpoint: endpoint)
-            return fileURL
+            do {
+                try check(response, body: nil, endpoint: endpoint)
+            } catch {
+                // A refusal has a body too, and it was written to disk like any other. Nothing
+                // will ever read it, and the caller gets an error rather than a path to clean up.
+                try? FileManager.default.removeItem(at: fileURL)
+                throw error
+            }
+            return DownloadedFile(url: fileURL, response: response)
         } catch let error as URLError {
             throw APIError.unreachable(error)
         }
