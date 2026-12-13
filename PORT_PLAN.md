@@ -308,7 +308,9 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3d | Position save/restore, with cross-platform locator resolution | done | |
 | 3e | TOC panel with chapter titles, and the return-to-position bar | done | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | done | |
-| 3g | Dynamic page count and the exact-page sweeper | |
+| 3g-1 | The dynamic page count itself, driven by the navigator's viewport | done | |
+| 3g-2 | The sweeper and its cache | |
+| 3g-3 | The position footer, and the settings rows that arrange it | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
 the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
@@ -503,7 +505,28 @@ per-device insets and applies only the shortfall, so a host window that does rep
 counted twice. This is the fourth defect the look-at-the-screenshots step has caught, and the
 first one in the instrument rather than in the app.
 
-**39. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**40. The Swift toolkit has no `PaginationListener`, and does not need one.** Android's whole
+dynamic page count hangs off `EpubNavigatorFragment.PaginationListener.onPageChanged(pageIndex,
+totalPages, locator)`, which has no Swift counterpart -- the obvious reading is that this part of
+the port is blocked on reaching into internals. It is not. The toolkit's injected script computes
+
+```js
+b = { first: scrollX / scrollWidth, last: (scrollX + innerWidth) / scrollWidth }
+```
+
+and publishes that range as `NavigatorViewport.Resource.progression`, which arrives through
+`ViewportObservingNavigatorDelegate` -- a protocol `EPUBNavigatorDelegate` already refines, so
+there is nothing extra to wire. The width of that range is `innerWidth / scrollWidth`, the
+reciprocal of the page count, and the offset divided by the width is the page index. Those are
+the same two numbers Kotlin's listener carries, taken one division earlier. The arithmetic is
+pinned by a test that walks every page of every resource length from 1 to 40.
+
+**41. The resource on screen measures itself for free.** Because the viewport reports the current
+resource's page count as a side effect of reporting where in it the reader is, the chapter being
+read never has to be swept. That is the one resource a sweep would otherwise contend with the
+foreground navigator to measure.
+
+**42. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it
