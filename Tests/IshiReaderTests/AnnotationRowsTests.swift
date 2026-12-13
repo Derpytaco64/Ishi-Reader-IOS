@@ -13,19 +13,24 @@ final class AnnotationRowsTests: XCTestCase {
 
     /// `type` is not optional padding: `Locator(json:)` requires both `href` and `type`, and
     /// without it every locator here would come back nil and every row would look unjumpable.
+    ///
+    /// Spelled `IshiReader.JSONValue`, because this file imports `ReadiumShared` for `Locator` and
+    /// that module has a `JSONValue` of its own. Inside the app module the bare name resolves to
+    /// the app's -- `LocatorBridge` has a comment about the two being unrelated -- but here it is
+    /// genuinely ambiguous.
     private func locator(
         href: String = "chapter1.xhtml",
         position: Int? = nil,
         totalProgression: Double? = nil,
         progression: Double? = nil,
         quote: String? = nil
-    ) -> JSONValue {
-        var locations: [String: JSONValue] = [:]
+    ) -> IshiReader.JSONValue {
+        var locations: [String: IshiReader.JSONValue] = [:]
         if let position { locations["position"] = .int(position) }
         if let totalProgression { locations["totalProgression"] = .double(totalProgression) }
         if let progression { locations["progression"] = .double(progression) }
 
-        var object: [String: JSONValue] = [
+        var object: [String: IshiReader.JSONValue] = [
             "href": .string(href),
             "type": .string("application/xhtml+xml"),
         ]
