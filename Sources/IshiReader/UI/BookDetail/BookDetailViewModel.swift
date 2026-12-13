@@ -3,12 +3,10 @@ import Observation
 
 /// One book's own screen.
 ///
-/// **Scope note.** The Android original also shows this book's highlights, bookmarks and notes, a
-/// reading-timer snapshot (time read, pace, time left), its completed-read history and AniList
-/// tracking. Every one of those reads from a repository that arrives in a later phase --
-/// annotations in Phase 4, timers and tracking in Phase 8 -- so this phase's version covers the
-/// position-derived progress and the book's own metadata, and the sections above are added where
-/// their data is. What is here is complete, not stubbed.
+/// **Scope note.** The Android original also shows a reading-timer snapshot (time read, pace,
+/// time left), this book's completed-read history and AniList tracking. Those read from
+/// repositories that arrive in Phase 8, so the sections are added where their data is. The
+/// annotations section arrived with Phase 4 and is here. What is here is complete, not stubbed.
 @MainActor
 @Observable
 public final class BookDetailViewModel {
@@ -20,13 +18,28 @@ public final class BookDetailViewModel {
     public private(set) var percentRead: Double?
     public private(set) var isLoading = false
 
+    /// This book's annotations, for the section at the bottom of the screen.
+    public private(set) var highlights: [StoredHighlight] = []
+    public private(set) var bookmarks: [StoredBookmark] = []
+    public private(set) var notes: [StoredNote] = []
+
+    /// A note opened for editing from a row here, driving the same editor the reader uses.
+    public private(set) var noteDraft: AnnotationsController.NoteDraft?
+
     private var baseURL: URL?
     private let positions: PositionRepository
+    private let annotations: AnnotationsRepository
     private let api: APIClient
 
-    public init(book: Book, positions: PositionRepository, api: APIClient) {
+    public init(
+        book: Book,
+        positions: PositionRepository,
+        annotations: AnnotationsRepository,
+        api: APIClient
+    ) {
         self.book = book
         self.positions = positions
+        self.annotations = annotations
         self.api = api
     }
 
@@ -47,6 +60,94 @@ public final class BookDetailViewModel {
         // adopted fresh from the server in this very call.
         percentRead = await positions.localPercent(manifestURL: manifestURL)
             ?? percentFromLocator(locator)
+
+        await refreshAnnotations()
+    }
+
+    /// Fetches the three lists, which also pushes anything this device still has queued for this
+    /// book -- so a highlight made offline settles when its book's screen is opened, not only
+    /// when its reader is.
+    public func refreshAnnotations() async {
+        highlights = await annotations.all(StoredHighlight.self, manifestURL: book.manifestURL)
+        bookmarks = await annotations.all(StoredBookmark.self, manifestURL: book.manifestURL)
+        notes = await annotations.all(StoredNote.self, manifestURL: book.manifestURL)
+    }
+
+    public func delete(_ row: AnnotationRow) async {
+        switch row.kind {
+        case .highlight:
+            await annotations.delete(StoredHighlight.self, id: row.id, manifestURL: book.manifestURL)
+        case .bookmark:
+            await annotations.delete(StoredBookmark.self, id: row.id, manifestURL: book.manifestURL)
+        case .note:
+            await annotations.delete(StoredNote.self, id: row.id, manifestURL: book.manifestURL)
+        }
+        await refreshAnnotations()
+    }
+
+    // MARK: - Editing a note from here
+
+    public func editNote(_ row: AnnotationRow) {
+        guard row.kind == .note, let locator = row.locator else { return }
+        noteDraft = AnnotationsController.NoteDraft(
+            noteID: row.id,
+            locator: locator,
+            text: row.noteText ?? "",
+            quote: row.quote
+        )
+    }
+
+    public func dismissNoteDraft() {
+        noteDraft = nil
+    }
+
+    /// The same rules as the reader's editor: an emptied note is deleted rather than left as a
+    /// blank row. See `AnnotationsController.saveNoteDraft`.
+    public func saveNoteDraft(text: String) async {
+        guard let draft = noteDraft, let id = draft.noteID, let existing = notes.first(where: { $0.id == id })
+        else {
+            noteDraft = nil
+            return
+        }
+        noteDraft = nil
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            await annotations.delete(StoredNote.self, id: id, manifestURL: book.manifestURL)
+        } else {
+            await annotations.save(
+                StoredNote(
+                    id: existing.id,
+                    locator: existing.locator,
+                    text: trimmed,
+                    createdAt: existing.createdAt,
+                    updatedAt: (Date().timeIntervalSince1970 * 1000).rounded(),
+                    chapterTitle: existing.chapterTitle
+                ),
+                manifestURL: book.manifestURL
+            )
+        }
+        await refreshAnnotations()
+    }
+
+    // MARK: - Export
+
+    /// This book's annotations as a Markdown document, for the share sheet.
+    public var annotationsDocument: AnnotationsDocument {
+        AnnotationsDocument(
+            filename: AnnotationsMarkdown.filename(for: book.title),
+            markdown: AnnotationsMarkdown.document(
+                title: book.title,
+                author: book.author,
+                notes: notes,
+                highlights: highlights,
+                bookmarks: bookmarks
+            )
+        )
+    }
+
+    public var hasAnnotations: Bool {
+        !(highlights.isEmpty && bookmarks.isEmpty && notes.isEmpty)
     }
 
     // MARK: - Presentation
@@ -176,15 +277,25 @@ public final class BookDetailViewModel {
 
 #if DEBUG
 public extension BookDetailViewModel {
-    static func preview(book: Book, percentRead: Double? = nil) -> BookDetailViewModel {
+    static func preview(
+        book: Book,
+        percentRead: Double? = nil,
+        highlights: [StoredHighlight] = [],
+        bookmarks: [StoredBookmark] = [],
+        notes: [StoredNote] = []
+    ) -> BookDetailViewModel {
         let database = try! IshiDatabase.inMemory()
         let api = APIClient()
         let model = BookDetailViewModel(
             book: book,
             positions: PositionRepository(api: api, database: database),
+            annotations: AnnotationsRepository(api: api, database: database),
             api: api
         )
         model.percentRead = percentRead
+        model.highlights = highlights
+        model.bookmarks = bookmarks
+        model.notes = notes
         return model
     }
 

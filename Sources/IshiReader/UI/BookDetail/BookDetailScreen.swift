@@ -36,6 +36,9 @@ struct BookDetailContent: View {
 
     @Environment(\.appSettings) private var settings
 
+    /// Which annotations the section is showing. Local to the screen, like the reader panel's.
+    @State private var annotationFilter: AnnotationFilter = .all
+
     private var book: Book { model.book }
     private var accent: Color { IshiTheme.accent(settings.accentColor) }
 
@@ -58,6 +61,7 @@ struct BookDetailContent: View {
                             .foregroundStyle(IshiTheme.onSurface)
                     }
                 }
+                if model.hasAnnotations { annotations }
             }
             .padding(16)
             // Every piece of text here is selectable, the same way the Android version wraps its
@@ -68,6 +72,109 @@ struct BookDetailContent: View {
         .background(IshiTheme.background)
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(
+            isPresented: Binding(
+                get: { model.noteDraft != nil },
+                // Dismissing only -- see the reader's own editor, and finding 64 for why saving
+                // must not go through here.
+                set: { if !$0 { model.dismissNoteDraft() } }
+            )
+        ) {
+            if let draft = model.noteDraft {
+                NoteEditorSheet(
+                    draft: draft,
+                    onSave: { text in Task { await model.saveNoteDraft(text: text) } },
+                    onDelete: nil
+                )
+            }
+        }
+    }
+
+    // MARK: - Annotations
+
+    /// This book's highlights, bookmarks and notes, in the same rows the reader's panel uses.
+    ///
+    /// Read-only but for deleting and editing a note: there is no page on screen here to jump to,
+    /// and opening the book at an annotation is a reader concern. Android's section jumps straight
+    /// into the reader at the locator; that needs the reader to accept a target position, which is
+    /// a change to how a book opens rather than anything to do with annotations, so it is noted in
+    /// the plan rather than smuggled in here.
+    @ViewBuilder
+    private var annotations: some View {
+        section("Annotations") {
+            Picker("Show", selection: $annotationFilter) {
+                ForEach(AnnotationFilter.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            let rows = AnnotationRows.rows(
+                highlights: model.highlights,
+                bookmarks: model.bookmarks,
+                notes: model.notes,
+                filter: annotationFilter
+            )
+
+            if rows.isEmpty {
+                Text("No \(annotationFilter == .all ? "annotations" : annotationFilter.title.lowercased()) in this book")
+                    .font(.footnote)
+                    .foregroundStyle(IshiTheme.onSurfaceVariant)
+                    .padding(.vertical, 4)
+            } else {
+                // Not a `List`: this screen is one long `ScrollView`, and a list inside it needs a
+                // fixed height to lay out at all -- which is how a section like this ends up with
+                // its own inner scroll bar. The cost is the swipe actions the reader's panel has,
+                // so the buttons here are explicit.
+                VStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        HStack(alignment: .top, spacing: 8) {
+                            AnnotationRowView(
+                                row: row,
+                                locationLabel: AnnotationRows.locationLabel(
+                                    locator: row.locator,
+                                    totalPositions: nil,
+                                    pageCount: nil
+                                )
+                            )
+
+                            if row.kind == .note {
+                                Button { model.editNote(row) } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.footnote)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Edit note")
+                            }
+
+                            Button { Task { await model.delete(row) } } label: {
+                                Image(systemName: "trash")
+                                    .font(.footnote)
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Delete")
+                        }
+                        .foregroundStyle(IshiTheme.onSurfaceVariant)
+                        .padding(.vertical, 8)
+
+                        if row.id != rows.last?.id { Divider() }
+                    }
+                }
+
+                // Oldest first and every kind at once, which is the document's own order rather
+                // than the list's -- see `AnnotationsMarkdown`.
+                ShareLink(
+                    item: model.annotationsDocument,
+                    preview: SharePreview(model.annotationsDocument.filename)
+                ) {
+                    Label("Export as Markdown", systemImage: "square.and.arrow.up")
+                        .font(.footnote.weight(.medium))
+                }
+                .padding(.top, 4)
+            }
+        }
     }
 
     // MARK: - Header

@@ -16,12 +16,21 @@ final class BookDetailScreenshots: XCTestCase {
         settings: AppSettings = AppSettings(),
         onRead: ((Book) -> Void)? = { _ in },
         onOpenSeries: ((Book) -> Void)? = { _ in },
-        devices: [ScreenshotHarness.Device] = [.phone]
+        devices: [ScreenshotHarness.Device] = [.phone],
+        highlights: [StoredHighlight] = [],
+        bookmarks: [StoredBookmark] = [],
+        notes: [StoredNote] = []
     ) throws {
         try ScreenshotHarness.capture(
             NavigationStack {
                 BookDetailContent(
-                    model: .preview(book: book, percentRead: percentRead),
+                    model: .preview(
+                        book: book,
+                        percentRead: percentRead,
+                        highlights: highlights,
+                        bookmarks: bookmarks,
+                        notes: notes
+                    ),
                     onRead: onRead,
                     onOpenSeries: onOpenSeries
                 )
@@ -29,6 +38,23 @@ final class BookDetailScreenshots: XCTestCase {
             },
             named: name,
             devices: devices
+        )
+    }
+
+    /// The annotations section, which only appears for a book that has some. Its rows are the
+    /// reader panel's, but with explicit edit and delete buttons rather than swipe actions -- a
+    /// list inside this screen's scroll view would need a fixed height and bring its own scroll
+    /// bar with it -- so this is the picture that checks a row still reads as one line of
+    /// information with two buttons beside it rather than three competing things.
+    func testTheAnnotationsSection() throws {
+        try capture(
+            BookDetailViewModel.previewBook,
+            named: "BookDetail-11-Annotations",
+            percentRead: 42.5,
+            devices: [.phone, .phoneSmall],
+            highlights: DetailFixtures.highlights,
+            bookmarks: DetailFixtures.bookmarks,
+            notes: DetailFixtures.notes
         )
     }
 
@@ -131,4 +157,51 @@ final class BookDetailScreenshots: XCTestCase {
         )
         try capture(tagged, named: "BookDetail-9-Many-Genres", devices: [.phoneSmall, .pad])
     }
+}
+
+/// Enough of each kind to show the section's own layout, with the quotes long enough to wrap --
+/// which is what a real highlight looks like.
+private enum DetailFixtures {
+
+    static func locator(quote: String? = nil) -> IshiReader.JSONValue {
+        var object: [String: IshiReader.JSONValue] = [
+            "href": .string("OEBPS/chapter-2.xhtml"),
+            "type": .string("application/xhtml+xml"),
+            "locations": .object(["position": .int(58), "totalProgression": .double(0.14)]),
+        ]
+        if let quote { object["text"] = .object(["highlight": .string(quote)]) }
+        return .object(object)
+    }
+
+    static let highlights: [StoredHighlight] = [
+        StoredHighlight(
+            id: "h1",
+            locator: locator(
+                quote: "She had the particular stillness of someone who has decided something and not yet said it."
+            ),
+            color: "green",
+            createdAt: 1_764_300_000_000,
+            chapterTitle: "2. A Complication"
+        ),
+    ]
+
+    static let bookmarks: [StoredBookmark] = [
+        StoredBookmark(
+            id: "b1",
+            locator: locator(),
+            createdAt: 1_765_000_000_000,
+            chapterTitle: "3. An Aside"
+        ),
+    ]
+
+    static let notes: [StoredNote] = [
+        StoredNote(
+            id: "n1",
+            locator: locator(quote: "the second letter, which he never sent"),
+            text: "This contradicts chapter two -- unless the letter is the one she burned.",
+            createdAt: 1_765_100_000_000,
+            updatedAt: 1_765_210_000_000,
+            chapterTitle: "5. Correspondence"
+        ),
+    ]
 }

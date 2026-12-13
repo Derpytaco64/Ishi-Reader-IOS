@@ -699,7 +699,7 @@ trade than a faint sub-second spinner.
 | 4c | The selection menu, and the colour popover it opens | done (Note waits for 4e) |
 | 4d | The annotations panel: rows, filter, book-order sort, jump + flash | done |
 | 4e | The note editor | done |
-| 4f | Book detail's own annotations section, and the Markdown export | |
+| 4f | Book detail's own annotations section, and the Markdown export | done |
 
 **Phase 1 already built the hard half of the data layer.** `AnnotationModels.swift` has all three
 item shapes with their `locator` left as an opaque `JSONValue`, `IshiAPI` has the nine routes, and
@@ -770,6 +770,16 @@ stay exactly as iOS draws them and only Highlight, Note and Bookmark are ours. T
 the menu, `EditingActionsController.buildMenu` inserting them `atStartOfMenu: .standardEdit`.
 `ReaderHostController` was added in 3c for precisely this: a custom action's selector has to be
 found on a responder *wrapping* the navigator.
+
+**65. Jumping into a book at an annotation is a reader change, not an annotations one, and is
+not in this phase.** Android's detail-screen rows call `onJumpToLocator`, which opens the reader
+at that locator. Here the reader always opens at the saved position, so honouring that would mean
+teaching it to accept a target -- and then deciding what the first `locationDidChange` does with
+the saved position, since opening at an annotation and immediately saving it would move the
+reader's actual place in the book. The clean answer is probably to open at the annotation with the
+*saved* position in the return bar, which is exactly the affordance the bar exists for; but it is
+a change to how a book opens, it cannot be checked without a device, and it is not what Phase 4
+was for. The section here edits and deletes; it does not jump.
 
 **64. A sheet presented off the existence of its own content must not dismiss itself.** The note
 editor is presented when `noteDraft` is non-nil, and dismissing it clears the draft through that

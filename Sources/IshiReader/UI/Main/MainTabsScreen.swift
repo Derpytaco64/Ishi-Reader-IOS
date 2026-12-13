@@ -234,6 +234,7 @@ private struct TabStack<Content: View>: View {
                         model: BookDetailViewModel(
                             book: book,
                             positions: environment.positions,
+                            annotations: environment.annotations,
                             api: environment.api
                         ),
                         // Audiobooks stay disabled: the player is Phase 6, and the detail

@@ -28,6 +28,7 @@ final class BookDetailViewModelTests: XCTestCase {
         BookDetailViewModel(
             book: book,
             positions: PositionRepository(api: api, database: database),
+            annotations: AnnotationsRepository(api: api, database: database),
             api: api
         )
     }
@@ -115,7 +116,12 @@ final class BookDetailViewModelTests: XCTestCase {
         await positions.saveExactPercent(manifestURL: target.manifestURL, percent: 48.2)
         StubURLProtocol.route(["/api/userdata/position": StubURLProtocol.ok("{}")])
 
-        let model = BookDetailViewModel(book: target, positions: positions, api: api)
+        let model = BookDetailViewModel(
+            book: target,
+            positions: positions,
+            annotations: AnnotationsRepository(api: api, database: database),
+            api: api
+        )
         await model.refresh()
 
         XCTAssertEqual(model.percentRead, 48.2)
