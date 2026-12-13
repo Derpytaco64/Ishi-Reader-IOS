@@ -82,8 +82,12 @@ public final class BookDetailViewModel {
         if let addedAt = book.addedAt {
             chips.append("Added: \(Self.dateFormatter.string(from: Millis.date(Int64(addedAt))))")
         }
-        if let modified = book.modified, !modified.isEmpty { chips.append("Modified: \(modified)") }
-        if let published = book.published, !published.isEmpty { chips.append("Published: \(published)") }
+        if let modified = book.modified, let text = Self.manifestDate(modified) {
+            chips.append("Last modified: \(text)")
+        }
+        if let published = book.published, let text = Self.manifestDate(published) {
+            chips.append("Published: \(text)")
+        }
         if let publisher = book.publisher, !publisher.isEmpty { chips.append("Publisher: \(publisher)") }
         if let fileSize = book.fileSize, !fileSize.isEmpty { chips.append("Size: \(fileSize)") }
         // Only ever set for audiobooks, and zero is a real but uninformative answer -- dropped the
@@ -106,10 +110,66 @@ public final class BookDetailViewModel {
 
     public var primaryActionTitle: String { book.isAudiobook ? "Play" : "Read" }
 
+    /// `addedAt` is epoch milliseconds -- a real instant, so it reads in the device's own
+    /// timezone, unlike the manifest dates below.
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
+        return formatter
+    }()
+
+    /// `modified` and `published` arrive as manifest strings, and the website renders both in the
+    /// same calibre-style "May 20, 2019" -- so showing them raw here made one screen disagree with
+    /// the other about the same book, and put three date formats in one chip row.
+    ///
+    /// Two details ported along with the format, both from `StatefulBookSheet.formatDate`:
+    ///
+    /// - **UTC, not local.** A date-only value is serialized as midnight UTC, and formatting that
+    ///   anywhere behind UTC -- most of the Americas -- rolls it back to the previous day.
+    /// - **A bare four-digit year passes through.** It is all an M4B tag carries, and parsing it
+    ///   would invent a January 1st that the file never claimed.
+    ///
+    /// Anything else unparseable yields nil and the chip is dropped, which is what the website
+    /// does with it too.
+    static func manifestDate(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.count == 4, trimmed.allSatisfy(\.isNumber) { return trimmed }
+        guard let date = parseManifestDate(trimmed) else { return nil }
+        return utcDateFormatter.string(from: date)
+    }
+
+    private static func parseManifestDate(_ value: String) -> Date? {
+        for formatter in isoFormatters {
+            if let date = formatter.date(from: value) { return date }
+        }
+        return plainDateFormatter.date(from: value)
+    }
+
+    private static let isoFormatters: [ISO8601DateFormatter] = {
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return [plain, withFraction]
+    }()
+
+    /// For `2019-05-20` with no time at all, which `ISO8601DateFormatter` rejects when it is
+    /// asked for an internet date-time.
+    private static let plainDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let utcDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter
     }()
 }

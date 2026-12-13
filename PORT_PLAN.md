@@ -261,6 +261,21 @@ and *a tool's failure mode is part of its contract* -- `ImageRenderer` not rende
 content is documented behaviour, and finding 5 above (it runs neither `.task` nor `onAppear`) was
 half of the same fact arriving earlier without being followed up.
 
+**15. What the first real screenshots showed.** Two defects, both invisible to every test and
+both found by looking. The series fan's column width came from the website's own 200/110 ratio,
+which is sized for a mouse-width grid: at phone widths a rotated side cover reaches further than
+half a column, so neighbouring fans overlapped and two series read as one pile of six covers. The
+column is now derived from how far a cover rotated 20 degrees actually reaches. And the detail
+screen's chip row showed three date formats at once -- `Added: Nov 30, 2024` beside
+`Modified: 2024-11-30` -- because the manifest dates were printed raw while the website renders
+both through one calibre-style formatter, in UTC, passing a bare year through untouched. Ported
+exactly, so the same book does not read differently depending on which client opened it.
+
+The series title also moved out from over the artwork to beneath the stack: the website slides it
+up on hover, which is no behaviour at all on a touch screen, so it has to be permanent -- and a
+permanent panel clipped to one cover's width is both uglier and likelier to truncate than the
+space below.
+
 ### Platform divergences accepted this phase
 
 | Android | iOS | Why |

@@ -160,11 +160,36 @@ final class BookDetailViewModelTests: XCTestCase {
         )
         let chips = model.metadataChips
 
-        XCTAssertTrue(chips.contains("Published: 2019-04-02"), "\(chips)")
-        XCTAssertTrue(chips.contains("Modified: 2024-11-30"), "\(chips)")
+        XCTAssertTrue(chips.contains("Published: Apr 2, 2019"), "\(chips)")
+        XCTAssertTrue(chips.contains("Last modified: Nov 30, 2024"), "\(chips)")
         XCTAssertTrue(chips.contains("Publisher: Sample Publisher"), "\(chips)")
         XCTAssertTrue(chips.contains("Size: 4.2 MB"), "\(chips)")
         XCTAssertTrue(chips.contains { $0.hasPrefix("Added: ") }, "\(chips)")
+    }
+
+    /// The website renders both manifest dates in this one calibre-style format, so showing them
+    /// raw made the same book read differently depending on which client opened it -- and put
+    /// three date formats in one chip row, next to a formatted "Added".
+    ///
+    /// Formatted in UTC, which this case does not prove and the formatter states outright: a
+    /// date-only value is serialized as midnight UTC, and rendering that in any timezone behind
+    /// UTC would show the 19th.
+    func testManifestDatesAreFormattedTheWayTheWebsiteFormatsThem() {
+        let chips = detail(book(published: "2019-05-20T00:00:00Z")).metadataChips
+        XCTAssertTrue(chips.contains("Published: May 20, 2019"), "\(chips)")
+    }
+
+    /// All an M4B tag carries. Parsing it would invent a January 1st the file never claimed.
+    func testABareYearIsShownAsItIs() {
+        let chips = detail(book(published: "2007")).metadataChips
+        XCTAssertTrue(chips.contains("Published: 2007"), "\(chips)")
+    }
+
+    /// The website's formatter returns null and the chip disappears; a chip reading
+    /// "Published: not a date" would be this client inventing a fact.
+    func testAnUnparseableDateIsDropped() {
+        let chips = detail(book(published: "sometime in the nineties")).metadataChips
+        XCTAssertFalse(chips.contains { $0.hasPrefix("Published:") }, "\(chips)")
     }
 
     func testAbsentFieldsProduceNoChips() {

@@ -27,11 +27,25 @@ public struct SeriesScreen: View {
 /// cover, scaled down to a width that actually yields more than one column on a phone -- the
 /// site's own reference cover gives a single very wide column at mobile widths.
 private enum Fan {
-    static let coverWidth: CGFloat = 84
+    static let coverWidth: CGFloat = 72
     static let height: CGFloat = coverWidth * (210.0 / 110.0)
     static let offset: CGFloat = coverWidth * (40.0 / 110.0)
-    static let columnWidth: CGFloat = coverWidth * (200.0 / 110.0)
     static let rotation: Double = 20
+
+    /// A portrait ebook cover, the taller of the two shapes. An audiobook's is square and always
+    /// sits inside this.
+    private static let coverHeight: CGFloat = coverWidth * 3 / 2
+    private static let radians: CGFloat = CGFloat(rotation) * .pi / 180
+
+    /// How far a side cover actually reaches from the middle of the stack: half the width of its
+    /// rotated bounding box, plus the distance it is pushed out by.
+    private static let reach: CGFloat =
+        offset + (coverWidth * cos(radians) + coverHeight * sin(radians)) / 2
+
+    /// Derived from that reach rather than from the website's own 200/110 column ratio, which is
+    /// sized for a mouse-width grid: at phone widths it leaves each fan overlapping the one
+    /// beside it, and two neighbouring series read as a single pile of six covers.
+    static let columnWidth: CGFloat = 2 * reach + 8
 }
 
 /// The rendering, with no loading of its own, so the screenshot harness can capture each state.
@@ -192,32 +206,34 @@ private struct SeriesFanCard: View {
     private var coverAspect: CGFloat { slot.isAudiobook ? 1 : 2.0 / 3.0 }
 
     var body: some View {
-        ZStack {
-            if let left = slot.left {
-                cover(left, url: leftURL)
-                    .rotationEffect(.degrees(-Fan.rotation))
-                    .offset(x: -Fan.offset, y: -4)
-            }
-            if let right = slot.right {
-                cover(right, url: rightURL)
-                    .rotationEffect(.degrees(Fan.rotation))
-                    .offset(x: Fan.offset, y: -4)
-            }
-            cover(slot.center, url: centerURL)
-                .overlay(alignment: .bottom) {
-                    Text(slot.title)
-                        .font(.caption2)
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.6))
+        VStack(spacing: 6) {
+            ZStack {
+                if let left = slot.left {
+                    cover(left, url: leftURL)
+                        .rotationEffect(.degrees(-Fan.rotation))
+                        .offset(x: -Fan.offset, y: -4)
                 }
-                .clipped()
+                if let right = slot.right {
+                    cover(right, url: rightURL)
+                        .rotationEffect(.degrees(Fan.rotation))
+                        .offset(x: Fan.offset, y: -4)
+                }
+                cover(slot.center, url: centerURL)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: Fan.height)
+
+            // Under the stack rather than over the middle cover. The website slides this title up
+            // on hover, which is no behaviour at all on a touch screen, so it has to be visible
+            // the whole time -- and a permanent panel across the artwork, clipped to one cover's
+            // width, was both uglier and more likely to truncate than the space beneath.
+            Text(slot.title)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: Fan.height)
     }
 
     private func cover(_ book: Book, url: URL?) -> some View {
