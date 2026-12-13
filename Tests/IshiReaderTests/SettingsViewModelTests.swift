@@ -39,7 +39,7 @@ final class SettingsViewModelTests: XCTestCase {
     // MARK: - Reading
 
     func testReloadReadsTheStoredSettings() async {
-        stubPrefs(#"{"theme":"light","accentColor":"#4C7DF0","coverSize":"large"}"#)
+        stubPrefs(##"{"theme":"light","accentColor":"#4C7DF0","coverSize":"large"}"##)
 
         await model.reload()
 
@@ -98,7 +98,7 @@ final class SettingsViewModelTests: XCTestCase {
     /// The default accent is stored as the *absence* of a choice, so clearing it has to write an
     /// explicit null rather than leaving the previous colour in place.
     func testClearingTheAccentWritesItAway() async {
-        stubPrefs(#"{"accentColor":"#4C7DF0"}"#)
+        stubPrefs(##"{"accentColor":"#4C7DF0"}"##)
         await model.reload()
         XCTAssertEqual(model.settings.accentColor, "#4C7DF0")
 
