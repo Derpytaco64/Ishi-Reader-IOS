@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import ReadiumShared
 @testable import IshiReader
 
 /// The reader's own states, which are the ones a user on a self-hosted server actually meets
@@ -81,6 +82,69 @@ final class ReaderScreenshots: XCTestCase {
         try capture(
             .preview(errorMessage: "Couldn't reach the server.", isChromeVisible: false),
             named: "Reader-5-ChromeHidden"
+        )
+    }
+
+    /// Book title and chapter stacked in one bar, with the contents button beside them. The risk
+    /// is width: two lines of text, a close button and a list button on the smallest screen.
+    func testTheChapterTitleInTheChrome() throws {
+        try capture(
+            .preview(
+                isLoading: true,
+                chapterTitle: "Part One: A Chapter Title Long Enough To Wrap",
+                tableOfContents: ReaderViewModel.previewContents
+            ),
+            named: "Reader-6-ChapterTitle",
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// The undo bar after a jump from the contents panel. It sits below the chrome and stays put
+    /// until it is used or dismissed.
+    func testTheReturnToPositionBar() throws {
+        try capture(
+            .preview(
+                isLoading: true,
+                chapterTitle: "2. A Complication",
+                tableOfContents: ReaderViewModel.previewContents,
+                showsReturn: true
+            ),
+            named: "Reader-7-ReturnBar",
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// The bar outlives the chrome on purpose -- it has no timeout, so hiding it with the chrome
+    /// would strand a reader who jumped and then tapped the page.
+    func testTheReturnBarSurvivesTheChromeBeingHidden() throws {
+        try capture(
+            .preview(isLoading: true, isChromeVisible: false, showsReturn: true),
+            named: "Reader-8-ReturnBarNoChrome"
+        )
+    }
+
+    /// The contents panel itself: a flat list indented by depth, with a title long enough to wrap
+    /// at the deepest indent a phone will show.
+    func testTheContentsPanel() throws {
+        try ScreenshotHarness.capture(
+            ContentsPanel(entries: ReaderViewModel.previewContents, onSelect: { _ in })
+                .appSettings(AppSettings()),
+            named: "Reader-9-Contents",
+            devices: ScreenshotHarness.Device.allCases
+        )
+    }
+
+    /// An EPUB with no nav document lists its resources instead of opening empty.
+    func testTheContentsPanelFallsBackToTheReadingOrder() throws {
+        let entries = TOCEntry.fromReadingOrder(
+            (1 ... 12).map { Link(href: "OEBPS/chapter-\($0).xhtml") }
+        )
+
+        try ScreenshotHarness.capture(
+            ContentsPanel(entries: entries, onSelect: { _ in })
+                .appSettings(AppSettings()),
+            named: "Reader-10-ContentsFallback",
+            devices: [.phone]
         )
     }
 }

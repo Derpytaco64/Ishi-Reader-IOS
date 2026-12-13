@@ -213,7 +213,8 @@ final class ReaderViewModelTests: XCTestCase {
 
     /// Neither resolvable nor fatal: the book opens at the beginning rather than refusing to open.
     func testAPositionThatCannotBeResolvedStartsAtTheBeginning() async throws {
-        let unresolvable = #"{"href":"nowhere.xhtml","type":"application/xhtml+xml","locations":{}}"#
+        let unresolvable =
+            #"{"href":"nowhere.xhtml","type":"application/xhtml+xml","locations":{}}"#
         try serveMinimalEPUB(serverPosition: #"{"locator":\#(unresolvable)}"#)
 
         await model.load()
@@ -251,6 +252,59 @@ final class ReaderViewModelTests: XCTestCase {
         let round = try XCTUnwrap(saved.flatMap { LocatorBridge.locator(from: $0) })
         XCTAssertTrue(round.href.string.hasSuffix("chapter-2.xhtml"), round.href.string)
         XCTAssertEqual(round.locations.position, 2)
+    }
+
+    // MARK: - Contents
+
+    /// `minimal.epub` has a real nav document, so the panel lists its two chapters rather than
+    /// falling back to the reading order.
+    func testTheContentsPanelIsBuiltFromTheBooksOwnNavDocument() async throws {
+        try serveMinimalEPUB()
+
+        await model.load()
+
+        XCTAssertEqual(
+            model.tableOfContents.map(\.title),
+            ["The First Chapter", "The Second Chapter"]
+        )
+    }
+
+    /// A jump has to be undoable, which means remembering where it started from. Nothing else
+    /// records that -- turning back a page does not retrace a jump across the book.
+    func testJumpingFromTheContentsPanelRemembersWhereItStarted() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        let origin = try XCTUnwrap(model.navigator?.currentLocation)
+        let destination = try XCTUnwrap(model.tableOfContents.last)
+
+        await model.go(to: destination)
+
+        XCTAssertEqual(model.returnLocator, origin)
+        // The panel closes itself: leaving it up over the page it just jumped to would hide the
+        // only thing the jump was for.
+        XCTAssertFalse(model.isShowingContents)
+    }
+
+    func testDismissingTheReturnBarLeavesTheReaderWhereItIs() async throws {
+        try serveMinimalEPUB()
+        await model.load()
+        await model.go(to: try XCTUnwrap(model.tableOfContents.last))
+        let afterJump = model.navigator?.currentLocation
+
+        model.dismissReturn()
+
+        XCTAssertNil(model.returnLocator)
+        XCTAssertEqual(model.navigator?.currentLocation, afterJump)
+    }
+
+    /// The chapter title comes from the book's own table of contents, so it is known as soon as
+    /// the book is open rather than only after the first page turn.
+    func testTheChapterTitleIsKnownOnOpen() async throws {
+        try serveMinimalEPUB(serverPosition: #"{"locator":\#(Self.locatorJSON())}"#)
+
+        await model.load()
+
+        XCTAssertEqual(model.chapterTitle, "The Second Chapter")
     }
 
     // MARK: - Chrome

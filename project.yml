@@ -161,6 +161,12 @@ targets:
       - path: Tests/IshiReaderSnapshotTests
     dependencies:
       - target: IshiReader
+      # The reader's contents panel is rendered from `Link` values built here, so this target
+      # needs the module by name too. `link: false` for the same reason as the unit tests: the
+      # host app already links it.
+      - package: Readium
+        product: ReadiumShared
+        link: false
     settings:
       base:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/IshiReader.app/IshiReader

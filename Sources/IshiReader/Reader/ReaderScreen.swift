@@ -28,7 +28,7 @@ public struct ReaderScreen: View {
 /// book is what a user on a flaky self-hosted server meets first.
 struct ReaderContent: View {
 
-    let model: ReaderViewModel
+    @Bindable var model: ReaderViewModel
     let onClose: () -> Void
 
     @Environment(\.appSettings) private var settings
@@ -56,6 +56,12 @@ struct ReaderContent: View {
         // insets are sized to survive this without reflowing the page.
         .statusBarHidden(!model.isChromeVisible)
         .animation(.easeInOut(duration: 0.2), value: model.isChromeVisible)
+        .animation(.easeInOut(duration: 0.2), value: model.returnLocator)
+        .sheet(isPresented: $model.isShowingContents) {
+            ContentsPanel(entries: model.tableOfContents) { entry in
+                Task { await model.go(to: entry) }
+            }
+        }
     }
 
     // MARK: - Chrome
@@ -75,24 +81,73 @@ struct ReaderContent: View {
                 }
                 .accessibilityLabel("Close")
 
-                Text(model.book.title)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.book.title)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    // Under the book's title rather than replacing it: knowing which book is open
+                    // still matters, and the chapter is often missing entirely.
+                    if let chapter = model.chapterTitle {
+                        Text(chapter)
+                            .font(.caption)
+                            .foregroundStyle(IshiTheme.onSurfaceVariant)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
 
                 Spacer(minLength: 0)
+
+                Button { model.isShowingContents = true } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.body.weight(.medium))
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Contents")
+                .disabled(model.tableOfContents.isEmpty)
             }
             .foregroundStyle(IshiTheme.onSurface)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(.bar)
+            .opacity(model.isChromeVisible ? 1 : 0)
+            .allowsHitTesting(model.isChromeVisible)
+
+            // Outside the chrome's opacity on purpose. It persists until it is used or dismissed,
+            // with no timeout, so hiding it along with the chrome would strand a reader who had
+            // jumped and then tapped the page -- the one case it exists for.
+            if model.returnLocator != nil { returnBar }
 
             Spacer(minLength: 0)
         }
-        .opacity(model.isChromeVisible ? 1 : 0)
-        // Without this the invisible bar keeps swallowing taps along the top edge, which is where
-        // the page-turn zone is.
-        .allowsHitTesting(model.isChromeVisible)
+    }
+
+    /// Undo for a jump out of the contents panel, which is the one navigation a reader cannot
+    /// reverse by turning back a page.
+    private var returnBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await model.returnToPreviousPosition() }
+            } label: {
+                Label("Back to where I was", systemImage: "arrow.uturn.backward")
+                    .font(.caption.weight(.medium))
+            }
+
+            Spacer(minLength: 0)
+
+            Button(action: model.dismissReturn) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(IshiTheme.onSurface)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 
     // MARK: - States
@@ -137,6 +192,45 @@ struct ReaderContent: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(IshiTheme.background)
+    }
+}
+
+/// The contents panel: one flat scrolling list, indented by depth.
+///
+/// Flat rather than a disclosure tree. A nested EPUB TOC is often one level deep and sometimes
+/// five, and collapsing sections hides the thing the panel is for -- finding a chapter. The
+/// indent carries the structure and costs nothing to read past.
+struct ContentsPanel: View {
+
+    let entries: [TOCEntry]
+    let onSelect: (TOCEntry) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(entries) { entry in
+                Button { onSelect(entry) } label: {
+                    Text(entry.title)
+                        .font(.subheadline)
+                        .foregroundStyle(IshiTheme.onSurface)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Capped, because an EPUB can nest far deeper than a phone is wide and a
+                        // seventh-level heading indented to match would have no room left to read.
+                        .padding(.leading, CGFloat(min(entry.depth, 4)) * 14)
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .navigationTitle("Contents")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }
 

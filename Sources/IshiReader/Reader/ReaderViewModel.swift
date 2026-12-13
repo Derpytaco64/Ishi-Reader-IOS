@@ -38,6 +38,22 @@ public final class ReaderViewModel {
     /// visible way out would leave the only exit to a tap the user has no reason to expect.
     public private(set) var isChromeVisible = true
 
+    /// The contents panel's rows, flattened. Empty only before the book has opened.
+    public private(set) var tableOfContents: [TOCEntry] = []
+
+    /// Whether the contents panel is up. Settable, because it is a sheet binding.
+    public var isShowingContents = false
+
+    /// The chapter the reader is in, or nil when the book's own table of contents does not say.
+    public private(set) var chapterTitle: String?
+
+    /// Where the reader was before the last jump from the contents panel.
+    ///
+    /// Mirrors the website's `returnLocator` and Android's bar: set right before a jump, cleared
+    /// once used or dismissed, and never on a timer. A jump from a contents panel is the one
+    /// navigation a reader cannot undo by turning back a page, so it is the one that needs this.
+    public private(set) var returnLocator: Locator?
+
     private let loader: PublicationLoader
     private let positions: PositionRepository
 
@@ -49,6 +65,11 @@ public final class ReaderViewModel {
     /// edge zone turns the page and never also toggles the chrome: observers run in the order
     /// they were added, and one that handles an event cancels it for the rest.
     private var pageTurns: DirectionalNavigationAdapter?
+
+    /// Built from the book's *real* table of contents, never the reading-order fallback the panel
+    /// shows when there is none -- titling every page "Section 4" would be noise dressed up as
+    /// information.
+    private var chapters: ChapterTitleIndex?
 
     /// Serialises the saves so page turns cannot land out of order.
     ///
@@ -85,7 +106,20 @@ public final class ReaderViewModel {
         }
         self.publication = publication
 
+        let tocLinks = (try? await publication.tableOfContents().get()) ?? []
+        let tocEntries = TOCEntry.flatten(tocLinks)
+        chapters = ChapterTitleIndex(
+            readingOrder: publication.readingOrder,
+            tableOfContents: tocEntries
+        )
+        // An EPUB with no nav document at all leaves the panel listing resources rather than
+        // opening empty: "Section 7 of 12" is still enough to get about with.
+        tableOfContents = tocEntries.isEmpty
+            ? TOCEntry.fromReadingOrder(publication.readingOrder)
+            : tocEntries
+
         let initialLocation = await savedLocation(in: publication)
+        chapterTitle = initialLocation.flatMap { chapters?.title(for: $0) }
 
         do {
             // Default preferences and default content insets. The insets matter: Readium's own
@@ -127,6 +161,31 @@ public final class ReaderViewModel {
 
     public func toggleChrome() {
         isChromeVisible.toggle()
+    }
+
+    // MARK: - Contents
+
+    /// Jumps to a chapter, remembering where the reader was so the jump can be undone.
+    public func go(to entry: TOCEntry) async {
+        guard let navigator else { return }
+
+        returnLocator = navigator.currentLocation
+        isShowingContents = false
+        _ = await navigator.go(to: entry.link)
+    }
+
+    /// Back to wherever the last jump started from.
+    public func returnToPreviousPosition() async {
+        guard let navigator, let locator = returnLocator else { return }
+
+        returnLocator = nil
+        _ = await navigator.go(to: locator)
+    }
+
+    /// Clears the bar without navigating. Without this it sits over the text with no way to be
+    /// rid of it short of using -- and so undoing -- the jump.
+    public func dismissReturn() {
+        returnLocator = nil
     }
 
     // MARK: - Position
@@ -180,6 +239,7 @@ extension ReaderViewModel: EPUBNavigatorDelegate {
     /// Every page turn, every jump, and the initial location once it has settled. This is the
     /// callback the toolkit's own documentation points at for saving the last read page.
     public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        chapterTitle = chapters?.title(for: locator)
         save(locator)
     }
 
@@ -201,7 +261,10 @@ public extension ReaderViewModel {
         book: Book = BookDetailViewModel.previewBook,
         isLoading: Bool = false,
         errorMessage: String? = nil,
-        isChromeVisible: Bool = true
+        isChromeVisible: Bool = true,
+        chapterTitle: String? = nil,
+        tableOfContents: [TOCEntry] = [],
+        showsReturn: Bool = false
     ) -> ReaderViewModel {
         let api = APIClient()
         let database = try! IshiDatabase.inMemory()
@@ -213,7 +276,36 @@ public extension ReaderViewModel {
         model.isLoading = isLoading
         model.errorMessage = errorMessage
         model.isChromeVisible = isChromeVisible
+        model.chapterTitle = chapterTitle
+        model.tableOfContents = tableOfContents
+        if showsReturn {
+            model.returnLocator = Locator(
+                href: AnyURL(string: "OEBPS/chapter-1.xhtml")!,
+                mediaType: .xhtml
+            )
+        }
         return model
+    }
+
+    /// A nested table of contents, for the panel's indenting.
+    nonisolated static var previewContents: [TOCEntry] {
+        TOCEntry.flatten([
+            Link(href: "OEBPS/cover.xhtml", title: "Cover"),
+            Link(
+                href: "OEBPS/part-1.xhtml",
+                title: "Part One: A Chapter Title Long Enough To Wrap Onto A Second Line",
+                children: [
+                    Link(href: "OEBPS/chapter-1.xhtml", title: "1. The Beginning"),
+                    Link(
+                        href: "OEBPS/chapter-2.xhtml",
+                        title: "2. A Complication",
+                        children: [Link(href: "OEBPS/chapter-2a.xhtml", title: "An Aside")]
+                    ),
+                ]
+            ),
+            Link(href: "OEBPS/part-2.xhtml", title: "Part Two"),
+            Link(href: "OEBPS/notes.xhtml", title: "Notes"),
+        ])
     }
 }
 #endif
