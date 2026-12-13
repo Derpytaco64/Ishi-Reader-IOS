@@ -68,6 +68,22 @@ struct ReaderContent: View {
                     Task { await model.go(to: entry) }
                 }
             }
+            .sheet(isPresented: $model.isShowingAnnotations) {
+                if let annotations = model.annotations {
+                    AnnotationsPanel(
+                        highlights: annotations.highlights,
+                        bookmarks: annotations.bookmarks,
+                        notes: annotations.notes,
+                        isLoading: annotations.isLoading,
+                        totalPositions: model.totalPositions,
+                        pageCount: model.pageCount,
+                        chapterTitleFor: { model.chapterTitle(for: $0) },
+                        onJump: { locator in Task { await model.go(to: locator) } },
+                        onDelete: { row in Task { await annotations.delete(row) } },
+                        onBookmarkThisPage: { Task { await model.bookmarkCurrentPage() } }
+                    )
+                }
+            }
             .sheet(isPresented: $model.isShowingSettings) {
                 ReaderSettingsSheet(
                     settings: $model.settings,
@@ -258,6 +274,16 @@ struct ReaderContent: View {
                     .frame(width: 32, height: 32)
             }
             .accessibilityLabel("Reading settings")
+
+            Button { model.isShowingAnnotations = true } label: {
+                Image(systemName: "bookmark")
+                    .font(.body.weight(.medium))
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Annotations")
+            // Nil only before the book is open, which is also when the chrome has nothing else
+            // worth tapping.
+            .disabled(model.annotations == nil)
 
             Button { model.isShowingContents = true } label: {
                 Image(systemName: "list.bullet")

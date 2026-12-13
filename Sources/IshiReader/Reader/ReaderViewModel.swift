@@ -45,6 +45,9 @@ public final class ReaderViewModel {
     /// Whether the contents panel is up. Settable, because it is a sheet binding.
     public var isShowingContents = false
 
+    /// Whether the annotations panel is up. Settable for the same reason.
+    public var isShowingAnnotations = false
+
     /// The chapter the reader is in, or nil when the book's own table of contents does not say.
     public private(set) var chapterTitle: String?
 
@@ -138,7 +141,9 @@ public final class ReaderViewModel {
     /// and keeps for good in scrolled layout.
     private var publicationPositions: [Locator]?
 
-    private var totalPositions: Int? { publicationPositions?.count }
+    /// Readium's own coarse position count, which the panel's rows fall back to when no sweep
+    /// has measured the book yet.
+    public var totalPositions: Int? { publicationPositions?.count }
 
     /// Where the sweep's hidden navigators come from. Built alongside the reading navigator, or
     /// injected -- which is what lets the orchestration be tested with no web views at all.
@@ -424,6 +429,34 @@ public final class ReaderViewModel {
         returnLocator = currentLocator
         isShowingContents = false
         _ = await navigator.go(to: entry.link)
+    }
+
+    /// Jumps to an annotation and blinks it.
+    ///
+    /// The blink is not decoration. An annotation on the page the reader is already looking at
+    /// resolves to a position they can already see, so without it a successful jump and one that
+    /// silently failed look exactly alike. The return bar is set for the same reason it is set
+    /// from the contents panel: a jump is the one navigation that cannot be undone by turning
+    /// back a page.
+    public func go(to locator: Locator) async {
+        guard let navigator else { return }
+
+        returnLocator = currentLocator
+        isShowingAnnotations = false
+        _ = await navigator.go(to: locator)
+        annotations?.flashLocator(locator)
+    }
+
+    /// The chapter a locator falls in, for panel rows stored without one. Distinct from
+    /// ``chapterTitle``, which is the chapter the *reader* is in.
+    public func chapterTitle(for locator: Locator) -> String? {
+        chapters?.title(for: locator)
+    }
+
+    /// The panel's own "bookmark this page", which needs no selection.
+    public func bookmarkCurrentPage() async {
+        guard let currentLocator else { return }
+        await annotations?.addBookmark(at: currentLocator)
     }
 
     // MARK: - Scrubbing

@@ -409,6 +409,16 @@ public final class AnnotationsController {
         await refresh()
     }
 
+    /// Deletes whatever a panel row stands for. The row knows which of the three lists it came
+    /// from, so the panel does not have to.
+    public func delete(_ row: AnnotationRow) async {
+        switch row.kind {
+        case .highlight: await deleteHighlight(id: row.id)
+        case .bookmark: await deleteBookmark(id: row.id)
+        case .note: await deleteNote(id: row.id)
+        }
+    }
+
     // MARK: - Internals
 
     private func chapterTitle(for locator: Locator) -> String? {

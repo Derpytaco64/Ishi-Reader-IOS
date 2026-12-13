@@ -697,7 +697,7 @@ trade than a faint sub-second spinner.
 | 4a | The local-first store for one id-keyed list, and the repository over it | done |
 | 4b | The palette, and the controller that keeps the page decorated | done |
 | 4c | The selection menu, and the colour popover it opens | done (Note waits for 4e) |
-| 4d | The annotations panel: rows, filter, book-order sort, jump + flash | |
+| 4d | The annotations panel: rows, filter, book-order sort, jump + flash | done |
 | 4e | The note editor | |
 | 4f | Book detail's own annotations section, and the Markdown export | |
 

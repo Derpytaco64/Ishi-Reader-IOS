@@ -40,6 +40,141 @@ final class AnnotationScreenshots: XCTestCase {
             devices: [.phone, .phoneSmall]
         )
     }
+
+    // MARK: - The panel
+
+    /// A book with all three kinds in it, in book order. The picture worth having: whether a
+    /// highlight row, a bookmark row and a note row can be told apart at a glance, and whether a
+    /// two-line excerpt over a quote over a meta line is a row or a wall.
+    func testTheAnnotationsPanel() throws {
+        try ScreenshotHarness.capture(
+            AnnotationsPanel(
+                highlights: Fixtures.highlights,
+                bookmarks: Fixtures.bookmarks,
+                notes: Fixtures.notes,
+                isLoading: false,
+                totalPositions: 412,
+                pageCount: nil,
+                onJump: { _ in },
+                onDelete: { _ in },
+                onBookmarkThisPage: {}
+            )
+            .appSettings(AppSettings()),
+            named: "Reader-25-AnnotationsPanel",
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// A book nobody has marked up yet, which is what the panel looks like the first time anyone
+    /// opens it.
+    func testTheAnnotationsPanelWithNothingInIt() throws {
+        try ScreenshotHarness.capture(
+            AnnotationsPanel(
+                highlights: [],
+                bookmarks: [],
+                notes: [],
+                isLoading: false,
+                totalPositions: nil,
+                pageCount: nil,
+                onJump: { _ in },
+                onDelete: { _ in },
+                onBookmarkThisPage: {}
+            )
+            .appSettings(AppSettings()),
+            named: "Reader-26-AnnotationsPanelEmpty",
+            devices: [.phone]
+        )
+    }
+}
+
+/// Stored annotations as the server would hand them back.
+///
+/// `type` on every locator is load-bearing, not padding: `Locator(json:)` requires `href` *and*
+/// `type`, and without it every row here would come out unjumpable and with no location label --
+/// a picture that looked like a layout bug and was a fixture bug.
+private enum Fixtures {
+
+    static func locator(
+        href: String,
+        position: Int,
+        progression: Double,
+        quote: String? = nil
+    ) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "href": .string(href),
+            "type": .string("application/xhtml+xml"),
+            "locations": .object([
+                "position": .int(position),
+                "progression": .double(progression),
+                "totalProgression": .double(progression),
+            ]),
+        ]
+        if let quote { object["text"] = .object(["highlight": .string(quote)]) }
+        return .object(object)
+    }
+
+    static let highlights: [StoredHighlight] = [
+        StoredHighlight(
+            id: "h1",
+            locator: locator(
+                href: "OEBPS/chapter-2.xhtml",
+                position: 58,
+                progression: 0.14,
+                quote: "She had the particular stillness of someone who has decided something and not yet said it."
+            ),
+            color: "yellow",
+            createdAt: 1_764_300_000_000,
+            chapterTitle: "2. A Complication"
+        ),
+        StoredHighlight(
+            id: "h2",
+            locator: locator(
+                href: "OEBPS/chapter-4.xhtml",
+                position: 170,
+                progression: 0.41,
+                quote: "Nothing about the house had changed, which was the unsettling part."
+            ),
+            color: "blue",
+            createdAt: 1_764_900_000_000,
+            chapterTitle: "4. The Weight of Small Decisions"
+        ),
+    ]
+
+    static let bookmarks: [StoredBookmark] = [
+        // No quote at all, which is what "bookmark this page" produces: the row falls back to its
+        // chapter title as its own excerpt and the meta line must then not repeat it.
+        StoredBookmark(
+            id: "b1",
+            locator: locator(href: "OEBPS/chapter-3.xhtml", position: 121, progression: 0.29),
+            createdAt: 1_765_000_000_000,
+            chapterTitle: "3. An Aside"
+        ),
+    ]
+
+    static let notes: [StoredNote] = [
+        StoredNote(
+            id: "n1",
+            locator: locator(
+                href: "OEBPS/chapter-5.xhtml",
+                position: 236,
+                progression: 0.57,
+                quote: "the second letter, which he never sent"
+            ),
+            text: "This contradicts chapter two -- unless the letter is the one she burned.",
+            createdAt: 1_765_100_000_000,
+            updatedAt: 1_765_210_000_000,
+            chapterTitle: "5. Correspondence"
+        ),
+        // Edited never, so the row shows its creation time under "Last edited" -- the one place
+        // the two timestamps are interchangeable.
+        StoredNote(
+            id: "n2",
+            locator: locator(href: "OEBPS/chapter-7.xhtml", position: 340, progression: 0.82),
+            text: "Check the dates.",
+            createdAt: 1_765_300_000_000,
+            chapterTitle: "7. The Last Train"
+        ),
+    ]
 }
 
 /// The card over something that reads as a page, since the card's whole job is to be legible
