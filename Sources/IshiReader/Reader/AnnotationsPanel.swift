@@ -28,6 +28,7 @@ struct AnnotationsPanel: View {
 
     let onJump: (Locator) -> Void
     let onDelete: (AnnotationRow) -> Void
+    let onEditNote: (AnnotationRow) -> Void
     let onBookmarkThisPage: () -> Void
 
     /// Local, and reset when the panel is dismissed -- the same as Android's `remember`. A reader
@@ -118,6 +119,16 @@ struct AnnotationsPanel: View {
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) { onDelete(row) } label: {
                         Label("Delete", systemImage: "trash")
+                    }
+                }
+                // Editing from the leading edge, so the destructive action keeps the side a
+                // reader's thumb already associates with deleting a row.
+                .swipeActions(edge: .leading) {
+                    if row.kind == .note {
+                        Button { onEditNote(row) } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .tint(.accentColor)
                     }
                 }
             }

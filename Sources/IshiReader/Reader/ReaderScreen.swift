@@ -80,7 +80,32 @@ struct ReaderContent: View {
                         chapterTitleFor: { model.chapterTitle(for: $0) },
                         onJump: { locator in Task { await model.go(to: locator) } },
                         onDelete: { row in Task { await annotations.delete(row) } },
+                        onEditNote: { row in
+                            // The panel closes first: the editor is a sheet, and a sheet over a
+                            // sheet is presented but not visible.
+                            model.isShowingAnnotations = false
+                            annotations.editNote(id: row.id)
+                        },
                         onBookmarkThisPage: { Task { await model.bookmarkCurrentPage() } }
+                    )
+                }
+            }
+            .sheet(
+                isPresented: Binding(
+                    get: { model.annotations?.noteDraft != nil },
+                    // Only the dismissing direction: the draft is set by the editor's own
+                    // openers, and a binding that could set it to "present" would have nothing to
+                    // present.
+                    set: { if !$0 { model.annotations?.dismissNoteDraft() } }
+                )
+            ) {
+                if let annotations = model.annotations, let draft = annotations.noteDraft {
+                    NoteEditorSheet(
+                        draft: draft,
+                        onSave: { text in Task { await annotations.saveNoteDraft(text: text) } },
+                        onDelete: draft.isExisting
+                            ? { Task { await annotations.deleteNoteDraft() } }
+                            : nil
                     )
                 }
             }
@@ -126,7 +151,8 @@ struct ReaderContent: View {
                 EPUBNavigatorView(
                     navigator: navigator,
                     onHighlight: { selection in model.beginHighlight(for: selection) },
-                    onBookmark: { locator in Task { await model.addBookmark(at: locator) } }
+                    onBookmark: { locator in Task { await model.addBookmark(at: locator) } },
+                    onNote: { selection in model.beginNote(for: selection) }
                 )
             }
         }

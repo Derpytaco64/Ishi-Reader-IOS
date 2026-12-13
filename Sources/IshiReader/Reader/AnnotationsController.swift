@@ -61,6 +61,24 @@ public final class AnnotationsController {
 
     public private(set) var pendingHighlight: PendingHighlight?
 
+    /// A note being written or edited.
+    ///
+    /// One type for both again: the editor is the same editor, and `noteID` is what says whether
+    /// there is something to delete.
+    public struct NoteDraft: Identifiable, Equatable {
+        public let noteID: String?
+        public let locator: Locator
+        /// What the note says now. Empty for a new one.
+        public let text: String
+        /// The passage it is attached to, when it was made from a selection.
+        public let quote: String?
+
+        public var id: String { noteID ?? "new" }
+        public var isExisting: Bool { noteID != nil }
+    }
+
+    public private(set) var noteDraft: NoteDraft?
+
     public private(set) var isLoading = true
     public private(set) var highlights: [StoredHighlight] = []
     public private(set) var bookmarks: [StoredBookmark] = []
@@ -118,6 +136,15 @@ public final class AnnotationsController {
             let rect = event.rect
             Task { @MainActor in
                 self?.showOptions(forHighlight: id, at: rect)
+            }
+        }
+
+        // Tapping a note on the page opens the note, which is the only way to read one without
+        // going through the panel.
+        navigator.observeDecorationInteractions(inGroup: Group.notes) { [weak self] event in
+            let id = event.decoration.id
+            Task { @MainActor in
+                self?.editNote(id: id)
             }
         }
 
@@ -374,6 +401,59 @@ public final class AnnotationsController {
     }
 
     // MARK: - Notes
+
+    /// Opens an empty editor for a passage the reader selected.
+    public func beginNote(at locator: Locator, quote: String? = nil) {
+        noteDraft = NoteDraft(noteID: nil, locator: locator, text: "", quote: quote)
+    }
+
+    /// Opens an existing note for editing, from a panel row or from its own decoration.
+    public func editNote(id: String) {
+        guard
+            let existing = note(id: id),
+            let value = existing.locator,
+            let locator = LocatorBridge.locator(from: value)
+        else { return }
+
+        noteDraft = NoteDraft(
+            noteID: id,
+            locator: locator,
+            text: existing.text,
+            quote: existing.highlightedText
+        )
+    }
+
+    public func dismissNoteDraft() {
+        noteDraft = nil
+    }
+
+    /// Saves the draft: a new note, or an edit of the one being held.
+    ///
+    /// An empty note is not saved at all, and an existing one emptied is deleted rather than left
+    /// as a blank row nothing can explain.
+    public func saveNoteDraft(text: String) async {
+        guard let draft = noteDraft else { return }
+        noteDraft = nil
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmed.isEmpty {
+            if let id = draft.noteID { await deleteNote(id: id) }
+            return
+        }
+
+        if let id = draft.noteID {
+            await setText(trimmed, forNote: id)
+        } else {
+            await addNote(at: draft.locator, text: trimmed)
+        }
+    }
+
+    public func deleteNoteDraft() async {
+        guard let id = noteDraft?.noteID else { return }
+        noteDraft = nil
+        await deleteNote(id: id)
+    }
 
     public func addNote(at locator: Locator, text: String) async {
         guard let json = LocatorBridge.json(from: locator) else { return }

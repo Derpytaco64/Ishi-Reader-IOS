@@ -416,6 +416,11 @@ public final class ReaderViewModel {
         await annotations?.addBookmark(at: locator)
     }
 
+    /// Opens an empty note on the selected passage, carrying the passage with it.
+    public func beginNote(for selection: Selection) {
+        annotations?.beginNote(at: selection.locator, quote: selection.locator.text.highlight)
+    }
+
     public func toggleChrome() {
         isChromeVisible.toggle()
     }

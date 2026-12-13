@@ -319,6 +319,81 @@ final class AnnotationsControllerTests: XCTestCase {
         )
     }
 
+    // MARK: - The note editor
+
+    func testWritingANoteSavesItAgainstThePassage() async throws {
+        controller.beginNote(at: locator(quote: "the sentence"), quote: "the sentence")
+
+        let draft = try XCTUnwrap(controller.noteDraft)
+        XCTAssertFalse(draft.isExisting)
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(draft.quote, "the sentence")
+
+        await controller.saveNoteDraft(text: "a thought about it")
+
+        XCTAssertEqual(controller.notes.count, 1)
+        XCTAssertEqual(controller.notes.first?.text, "a thought about it")
+        XCTAssertNil(controller.noteDraft)
+    }
+
+    func testEditingANoteOpensItsOwnText() async throws {
+        await controller.addNote(at: locator(quote: "the sentence"), text: "first thoughts")
+        let id = try XCTUnwrap(controller.notes.first?.id)
+
+        controller.editNote(id: id)
+
+        let draft = try XCTUnwrap(controller.noteDraft)
+        XCTAssertTrue(draft.isExisting)
+        XCTAssertEqual(draft.text, "first thoughts")
+        XCTAssertEqual(draft.quote, "the sentence", "and the passage it was written about")
+    }
+
+    /// Whitespace is not a note. Saving one would leave a row in the panel that says nothing and
+    /// cannot be explained.
+    func testSavingABlankNewNoteSavesNothing() async throws {
+        controller.beginNote(at: locator())
+        await controller.saveNoteDraft(text: "   
+ ")
+
+        XCTAssertTrue(controller.notes.isEmpty)
+        XCTAssertNil(controller.noteDraft)
+    }
+
+    /// Emptying an existing note deletes it, which is the only sensible reading of "save a note
+    /// with nothing in it".
+    func testEmptyingAnExistingNoteDeletesIt() async throws {
+        await controller.addNote(at: locator(), text: "something")
+        let id = try XCTUnwrap(controller.notes.first?.id)
+
+        controller.editNote(id: id)
+        await controller.saveNoteDraft(text: "")
+
+        XCTAssertTrue(controller.notes.isEmpty)
+        XCTAssertTrue(navigator.current(AnnotationsController.Group.notes).isEmpty)
+    }
+
+    func testDismissingADraftLeavesTheNoteAsItWas() async throws {
+        await controller.addNote(at: locator(), text: "as written")
+        let id = try XCTUnwrap(controller.notes.first?.id)
+
+        controller.editNote(id: id)
+        controller.dismissNoteDraft()
+
+        XCTAssertNil(controller.noteDraft)
+        XCTAssertEqual(controller.notes.first?.text, "as written")
+    }
+
+    func testDeletingFromTheEditorRemovesTheNote() async throws {
+        await controller.addNote(at: locator(), text: "a thought")
+        let id = try XCTUnwrap(controller.notes.first?.id)
+
+        controller.editNote(id: id)
+        await controller.deleteNoteDraft()
+
+        XCTAssertTrue(controller.notes.isEmpty)
+        XCTAssertNil(controller.noteDraft)
+    }
+
     // MARK: - The flash
 
     func testTheFlashBlinksInItsOwnGroupAndClearsUp() async throws {

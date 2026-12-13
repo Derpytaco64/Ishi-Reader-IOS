@@ -698,7 +698,7 @@ trade than a faint sub-second spinner.
 | 4b | The palette, and the controller that keeps the page decorated | done |
 | 4c | The selection menu, and the colour popover it opens | done (Note waits for 4e) |
 | 4d | The annotations panel: rows, filter, book-order sort, jump + flash | done |
-| 4e | The note editor | |
+| 4e | The note editor | done |
 | 4f | Book detail's own annotations section, and the Markdown export | |
 
 **Phase 1 already built the hard half of the data layer.** `AnnotationModels.swift` has all three
@@ -770,6 +770,16 @@ stay exactly as iOS draws them and only Highlight, Note and Bookmark are ours. T
 the menu, `EditingActionsController.buildMenu` inserting them `atStartOfMenu: .standardEdit`.
 `ReaderHostController` was added in 3c for precisely this: a custom action's selector has to be
 found on a responder *wrapping* the navigator.
+
+**64. A sheet presented off the existence of its own content must not dismiss itself.** The note
+editor is presented when `noteDraft` is non-nil, and dismissing it clears the draft through that
+same binding. Saving starts a task that reads the draft when it *runs*, so a `dismiss()` next to
+the save call is a race the save loses: the draft is nil by the time the task reads it, and the
+note is silently dropped. The buttons therefore do not dismiss at all -- saving and deleting clear
+the draft themselves, which closes the sheet -- and only Cancel calls `dismiss()`, where
+discarding is the whole intent. Caught by reading the order of the two, not by a test: every test
+here calls the controller directly, and a test that drove the button would have had to assert on
+SwiftUI's dismissal timing to catch it.
 
 **63. The panel sorts in book order, not by when things were made.** `buildRows` sorts on
 `locations.position`, then `totalProgression`, then `progression` -- so the list reads as a

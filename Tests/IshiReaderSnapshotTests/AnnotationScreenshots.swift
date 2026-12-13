@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import ReadiumShared
 @testable import IshiReader
 
 /// The colour card, which is the one piece of annotation UI that is not a list.
@@ -57,11 +58,52 @@ final class AnnotationScreenshots: XCTestCase {
                 pageCount: nil,
                 onJump: { _ in },
                 onDelete: { _ in },
+                onEditNote: { _ in },
                 onBookmarkThisPage: {}
             )
             .appSettings(AppSettings()),
             named: "Reader-25-AnnotationsPanel",
             devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// Writing a note on a passage: empty, with the passage above it so the reader can see what
+    /// they are writing about while the sheet covers the book.
+    func testTheNoteEditorForANewNote() throws {
+        try ScreenshotHarness.capture(
+            NoteEditorSheet(
+                draft: AnnotationsController.NoteDraft(
+                    noteID: nil,
+                    locator: Fixtures.readiumLocator,
+                    text: "",
+                    quote: "the second letter, which he never sent"
+                ),
+                onSave: { _ in },
+                onDelete: nil
+            )
+            .appSettings(AppSettings()),
+            named: "Reader-27-NoteEditor",
+            devices: [.phone]
+        )
+    }
+
+    /// An existing note, which opens editable rather than read-only -- there is no Markdown being
+    /// rendered for a view mode to show differently (finding 60) -- and can be deleted from here.
+    func testTheNoteEditorForAnExistingNote() throws {
+        try ScreenshotHarness.capture(
+            NoteEditorSheet(
+                draft: AnnotationsController.NoteDraft(
+                    noteID: "n1",
+                    locator: Fixtures.readiumLocator,
+                    text: "This contradicts chapter two -- unless the letter is the one she burned.",
+                    quote: "the second letter, which he never sent"
+                ),
+                onSave: { _ in },
+                onDelete: {}
+            )
+            .appSettings(AppSettings()),
+            named: "Reader-28-NoteEditorExisting",
+            devices: [.phone]
         )
     }
 
@@ -78,6 +120,7 @@ final class AnnotationScreenshots: XCTestCase {
                 pageCount: nil,
                 onJump: { _ in },
                 onDelete: { _ in },
+                onEditNote: { _ in },
                 onBookmarkThisPage: {}
             )
             .appSettings(AppSettings()),
@@ -99,8 +142,8 @@ private enum Fixtures {
         position: Int,
         progression: Double,
         quote: String? = nil
-    ) -> JSONValue {
-        var object: [String: JSONValue] = [
+    ) -> IshiReader.JSONValue {
+        var object: [String: IshiReader.JSONValue] = [
             "href": .string(href),
             "type": .string("application/xhtml+xml"),
             "locations": .object([
@@ -112,6 +155,12 @@ private enum Fixtures {
         if let quote { object["text"] = .object(["highlight": .string(quote)]) }
         return .object(object)
     }
+
+    /// For the note editor, which holds a parsed locator rather than a stored one.
+    static let readiumLocator = Locator(
+        href: AnyURL(string: "OEBPS/chapter-5.xhtml")!,
+        mediaType: .xhtml
+    )
 
     static let highlights: [StoredHighlight] = [
         StoredHighlight(

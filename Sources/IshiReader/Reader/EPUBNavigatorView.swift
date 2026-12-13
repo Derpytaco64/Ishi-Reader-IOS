@@ -19,8 +19,17 @@ struct EPUBNavigatorView: UIViewControllerRepresentable {
 
     var onBookmark: (Locator) -> Void = { _ in }
 
+    /// Takes the selection too: the note editor shows the passage the note is about, which is the
+    /// one thing the reader cannot see while a sheet is covering the book.
+    var onNote: (Selection) -> Void = { _ in }
+
     func makeUIViewController(context: Context) -> ReaderHostController {
-        ReaderHostController(navigator: navigator, onHighlight: onHighlight, onBookmark: onBookmark)
+        ReaderHostController(
+            navigator: navigator,
+            onHighlight: onHighlight,
+            onBookmark: onBookmark,
+            onNote: onNote
+        )
     }
 
     /// The closures are rebuilt on every render, each capturing the current model, so the host has
@@ -29,6 +38,7 @@ struct EPUBNavigatorView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ReaderHostController, context: Context) {
         controller.onHighlight = onHighlight
         controller.onBookmark = onBookmark
+        controller.onNote = onNote
     }
 }
 
@@ -38,16 +48,16 @@ struct EPUBNavigatorView: UIViewControllerRepresentable {
 /// replaces the web view's action mode wholesale, which is why it has to re-add a "Copy" item of
 /// its own. The toolkit's iOS hook works the other way: a custom `EditingAction` is inserted into
 /// the system edit menu and dispatched through the responder chain, so Copy, Look Up, Translate
-/// and Share stay exactly as iOS draws them and only these two are ours. They appear first --
+/// and Share stay exactly as iOS draws them and only these three are ours. They appear first --
 /// `EditingActionsController.buildMenu` inserts custom items `atStartOfMenu: .standardEdit`.
 ///
-/// Note arrives with the note editor; an item that opened nothing would be worse than one that is
-/// not there yet.
+/// Their order is Android's: Highlight, Note, Bookmark.
 enum ReaderSelectionActions {
 
     static var all: [EditingAction] {
         EditingAction.defaultActions + [
             EditingAction(title: "Highlight", action: #selector(ReaderHostController.ishiHighlight(_:))),
+            EditingAction(title: "Note", action: #selector(ReaderHostController.ishiNote(_:))),
             EditingAction(title: "Bookmark", action: #selector(ReaderHostController.ishiBookmark(_:))),
         ]
     }
@@ -66,15 +76,18 @@ final class ReaderHostController: UIViewController {
 
     var onHighlight: (Selection) -> Void
     var onBookmark: (Locator) -> Void
+    var onNote: (Selection) -> Void
 
     init(
         navigator: EPUBNavigatorViewController,
         onHighlight: @escaping (Selection) -> Void = { _ in },
-        onBookmark: @escaping (Locator) -> Void = { _ in }
+        onBookmark: @escaping (Locator) -> Void = { _ in },
+        onNote: @escaping (Selection) -> Void = { _ in }
     ) {
         self.navigator = navigator
         self.onHighlight = onHighlight
         self.onBookmark = onBookmark
+        self.onNote = onNote
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -108,5 +121,11 @@ final class ReaderHostController: UIViewController {
         guard let selection = navigator.currentSelection else { return }
         navigator.clearSelection()
         onBookmark(selection.locator)
+    }
+
+    @objc func ishiNote(_ sender: Any?) {
+        guard let selection = navigator.currentSelection else { return }
+        navigator.clearSelection()
+        onNote(selection)
     }
 }
