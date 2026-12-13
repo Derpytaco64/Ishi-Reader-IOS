@@ -238,6 +238,83 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertEqual(decoded.fontSize, 1.1)
     }
 
+    /// The field exists here now, and `"PAGE"` is Android's spelling of it rather than this
+    /// build's -- which stands in for the real case: a newer build writes an enum case this one
+    /// does not have. One unreadable word must cost one setting, not every setting, because this
+    /// is a single JSON blob and a throw takes the whole thing.
+    func testAnUnreadableEnumValueCostsOnlyThatSetting() throws {
+        let blob = Data(#"""
+        {"fontSize":1.4,"theme":"sepia","positionDisplayMode":"PAGE","layout":"SCROLLED"}
+        """#.utf8)
+
+        let decoded = try IshiJSON.decode(ReaderSettings.self, from: blob)
+
+        XCTAssertEqual(decoded.fontSize, 1.4)
+        XCTAssertEqual(decoded.theme, .sepia)
+        XCTAssertEqual(decoded.positionDisplayMode, .off, "should fall back to its own default")
+        XCTAssertEqual(decoded.layout, .paginated, "should fall back to its own default")
+    }
+
+    /// The same protection for a field whose value is the wrong JSON *type*, which is what a
+    /// hand-edited blob or a changed field type looks like.
+    func testAFieldOfTheWrongTypeCostsOnlyThatSetting() throws {
+        let blob = Data(#"{"fontSize":"big","verticalMargin":true,"theme":"dark"}"#.utf8)
+
+        let decoded = try IshiJSON.decode(ReaderSettings.self, from: blob)
+
+        XCTAssertEqual(decoded.fontSize, 1.0)
+        XCTAssertEqual(decoded.verticalMargin, 0)
+        XCTAssertEqual(decoded.theme, .dark)
+    }
+
+    /// The footer's own fields round-trip, since they are the ones just added.
+    func testThePositionSettingsRoundTrip() throws {
+        let settings = ReaderSettings(
+            showChapterTitle: true,
+            positionDisplayMode: .custom,
+            positionDisplayAlignment: .right,
+            positionPercentSlot: .left,
+            positionBookPageSlot: .off,
+            positionChapterPageSlot: .center,
+            positionSlotsUseMiddot: true
+        )
+
+        let decoded = try IshiJSON.decode(ReaderSettings.self, from: IshiJSON.encode(settings))
+
+        XCTAssertEqual(decoded, settings)
+    }
+
+    /// Defaults, which the sheet's Reset compares against: the footer is off, and the slots are
+    /// already arranged for the case custom exists to serve.
+    func testThePositionDefaults() {
+        let settings = ReaderSettings()
+        XCTAssertFalse(settings.showChapterTitle)
+        XCTAssertEqual(settings.positionDisplayMode, .off)
+        XCTAssertEqual(settings.positionDisplayAlignment, .center)
+        XCTAssertEqual(settings.positionPercentSlot, .center)
+        XCTAssertEqual(settings.positionBookPageSlot, .center)
+        XCTAssertEqual(settings.positionChapterPageSlot, .right)
+        XCTAssertFalse(settings.positionSlotsUseMiddot)
+    }
+
+    /// The footer's arrangement must never key the page-count cache: it changes how a number is
+    /// shown, not where a word falls on the page, and the fingerprint is what decides whether a
+    /// finished sweep of a long book is thrown away.
+    func testTheFooterSettingsDoNotChangeTheFingerprint() {
+        var settings = ReaderSettings()
+        let before = settings.layoutFingerprint(width: 393, height: 852)
+
+        settings.showChapterTitle = true
+        settings.positionDisplayMode = .custom
+        settings.positionDisplayAlignment = .left
+        settings.positionPercentSlot = .off
+        settings.positionBookPageSlot = .left
+        settings.positionChapterPageSlot = .off
+        settings.positionSlotsUseMiddot = true
+
+        XCTAssertEqual(settings.layoutFingerprint(width: 393, height: 852), before)
+    }
+
     /// The enums are persisted by name, so a rename would silently reset the setting rather than
     /// fail -- the same warning the Android model carries. These are the stored spellings.
     func testEnumsArePersistedByTheirKnownNames() throws {
@@ -247,6 +324,9 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertEqual(ReaderTextAlign.justify.rawValue, "justify")
         XCTAssertEqual(ReaderLayout.scrolled.rawValue, "scrolled")
         XCTAssertEqual(ReaderColumnCount.two.rawValue, "two")
+        XCTAssertEqual(PositionDisplayMode.chapterPagePercent.rawValue, "chapterPagePercent")
+        XCTAssertEqual(PositionDisplayAlignment.center.rawValue, "center")
+        XCTAssertEqual(PositionSlot.off.rawValue, "off")
     }
 }
 

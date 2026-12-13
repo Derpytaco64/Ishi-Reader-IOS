@@ -453,39 +453,53 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         self.positionSlotsUseMiddot = positionSlotsUseMiddot
     }
 
-    /// Decoding tolerates a blob written by a build with fewer fields, or more.
+    /// Decoding survives a blob written by a build with fewer fields, more fields, *or* a value
+    /// this build cannot read.
     ///
-    /// Android gets this from `Json { ignoreUnknownKeys = true }` plus Kotlin default arguments.
-    /// Swift's synthesised `init(from:)` would throw on a missing key for the non-optional fields,
-    /// which would discard the reader's whole settings blob the first time this struct grows a
-    /// field. `decodeIfPresent` with the same defaults as ``init`` is the equivalent.
+    /// Android gets the first two from `Json { ignoreUnknownKeys = true }` plus Kotlin default
+    /// arguments. Swift's synthesised `init(from:)` would throw on a missing key for the
+    /// non-optional fields, which would discard the reader's whole settings blob the first time
+    /// this struct grew a field.
+    ///
+    /// The third is the one that bit. `decodeIfPresent` tolerates a key that is absent but still
+    /// throws on a key that is present and unreadable -- and because this is one JSON blob rather
+    /// than a row of columns, a single bad field throws away *every* setting the reader has. That
+    /// is a live scenario for a sideloaded app: a newer build writes an enum case this one does
+    /// not have, SideStore refreshes to an older IPA, and the reader loses their theme, their
+    /// font and their margins because of one word. So every field is read with `try?` and falls
+    /// back to its own default, which degrades one setting instead of all of them.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        func value<T: Decodable>(_ key: CodingKeys, as type: T.Type) -> T? {
+            try? container.decodeIfPresent(type, forKey: key)
+        }
+
         self.init(
-            theme: try c.decodeIfPresent(ReaderTheme.self, forKey: .theme),
-            customBackgroundHex: try c.decodeIfPresent(String.self, forKey: .customBackgroundHex),
-            customTextHex: try c.decodeIfPresent(String.self, forKey: .customTextHex),
-            fontFamily: try c.decodeIfPresent(ReaderFontFamily.self, forKey: .fontFamily),
-            fontSize: try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 1.0,
-            textAlign: try c.decodeIfPresent(ReaderTextAlign.self, forKey: .textAlign),
-            lineHeight: try c.decodeIfPresent(ReaderLineHeight.self, forKey: .lineHeight),
-            paragraphSpacing: try c.decodeIfPresent(Double.self, forKey: .paragraphSpacing),
-            paragraphIndent: try c.decodeIfPresent(Double.self, forKey: .paragraphIndent),
-            wordSpacing: try c.decodeIfPresent(Double.self, forKey: .wordSpacing),
-            letterSpacing: try c.decodeIfPresent(Double.self, forKey: .letterSpacing),
-            hyphens: try c.decodeIfPresent(Bool.self, forKey: .hyphens),
-            publisherStyles: try c.decodeIfPresent(Bool.self, forKey: .publisherStyles) ?? false,
-            layout: try c.decodeIfPresent(ReaderLayout.self, forKey: .layout) ?? .paginated,
-            columnCount: try c.decodeIfPresent(ReaderColumnCount.self, forKey: .columnCount) ?? .auto,
-            pageMargins: try c.decodeIfPresent(Double.self, forKey: .pageMargins),
-            verticalMargin: try c.decodeIfPresent(Double.self, forKey: .verticalMargin) ?? 0,
-            showChapterTitle: try c.decodeIfPresent(Bool.self, forKey: .showChapterTitle) ?? false,
-            positionDisplayMode: try c.decodeIfPresent(PositionDisplayMode.self, forKey: .positionDisplayMode) ?? .off,
-            positionDisplayAlignment: try c.decodeIfPresent(PositionDisplayAlignment.self, forKey: .positionDisplayAlignment) ?? .center,
-            positionPercentSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionPercentSlot) ?? .center,
-            positionBookPageSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionBookPageSlot) ?? .center,
-            positionChapterPageSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionChapterPageSlot) ?? .right,
-            positionSlotsUseMiddot: try c.decodeIfPresent(Bool.self, forKey: .positionSlotsUseMiddot) ?? false
+            theme: value(.theme, as: ReaderTheme.self),
+            customBackgroundHex: value(.customBackgroundHex, as: String.self),
+            customTextHex: value(.customTextHex, as: String.self),
+            fontFamily: value(.fontFamily, as: ReaderFontFamily.self),
+            fontSize: value(.fontSize, as: Double.self) ?? 1.0,
+            textAlign: value(.textAlign, as: ReaderTextAlign.self),
+            lineHeight: value(.lineHeight, as: ReaderLineHeight.self),
+            paragraphSpacing: value(.paragraphSpacing, as: Double.self),
+            paragraphIndent: value(.paragraphIndent, as: Double.self),
+            wordSpacing: value(.wordSpacing, as: Double.self),
+            letterSpacing: value(.letterSpacing, as: Double.self),
+            hyphens: value(.hyphens, as: Bool.self),
+            publisherStyles: value(.publisherStyles, as: Bool.self) ?? false,
+            layout: value(.layout, as: ReaderLayout.self) ?? .paginated,
+            columnCount: value(.columnCount, as: ReaderColumnCount.self) ?? .auto,
+            pageMargins: value(.pageMargins, as: Double.self),
+            verticalMargin: value(.verticalMargin, as: Double.self) ?? 0,
+            showChapterTitle: value(.showChapterTitle, as: Bool.self) ?? false,
+            positionDisplayMode: value(.positionDisplayMode, as: PositionDisplayMode.self) ?? .off,
+            positionDisplayAlignment: value(.positionDisplayAlignment, as: PositionDisplayAlignment.self) ?? .center,
+            positionPercentSlot: value(.positionPercentSlot, as: PositionSlot.self) ?? .center,
+            positionBookPageSlot: value(.positionBookPageSlot, as: PositionSlot.self) ?? .center,
+            positionChapterPageSlot: value(.positionChapterPageSlot, as: PositionSlot.self) ?? .right,
+            positionSlotsUseMiddot: value(.positionSlotsUseMiddot, as: Bool.self) ?? false
         )
     }
 }
