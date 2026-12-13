@@ -193,6 +193,109 @@ public enum ReaderColumnCount: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Which of the footer's facts to show, and in which pre-arranged combination.
+///
+/// Every case but ``custom`` renders as a single string, placed by
+/// ``PositionDisplayAlignment``. ``custom`` instead places each fact independently through
+/// ``ReaderSettings/positionPercentSlot``, ``ReaderSettings/positionBookPageSlot`` and
+/// ``ReaderSettings/positionChapterPageSlot``, so the book page can sit centred while the
+/// chapter page sits hard right.
+///
+/// Persisted by name inside the settings blob, so new cases must be *appended*: reordering is
+/// harmless, renaming silently resets the setting to ``off``.
+///
+/// Android spells the first case `NONE`. Here it is ``off``, because a Swift enum case named
+/// `none` shadows `Optional.none`: the day anything holds a `PositionDisplayMode?`, `.none`
+/// becomes ambiguous and resolves to the empty optional instead of this case. The label the
+/// reader sees was always "Off" anyway.
+public enum PositionDisplayMode: String, Codable, CaseIterable, Sendable {
+    case off
+    case page
+    case percent
+    case pagePercent
+    case chapterPagePercent
+    case custom
+
+    public var label: String {
+        switch self {
+        case .off: return "Off"
+        case .page: return "Page"
+        case .percent: return "Percent"
+        case .pagePercent: return "Page + Percent"
+        case .chapterPagePercent: return "Chapter Page + Percent"
+        case .custom: return "Custom"
+        }
+    }
+
+    /// An example of what this mode actually puts on screen, for the picker.
+    ///
+    /// The modes' names describe their *inputs*; two of them ("Page + Percent", "Chapter Page +
+    /// Percent") differ only in which page number they count, which no label short enough to fit
+    /// a row conveys. A sample does it immediately.
+    public var sample: String? {
+        switch self {
+        case .off: return nil
+        case .page: return "206 of 272"
+        case .percent: return "67.3%"
+        case .pagePercent: return "206 of 272 (75.7%)"
+        case .chapterPagePercent: return "4 of 12 (75.7%)"
+        case .custom: return nil
+        }
+    }
+
+    /// Whether this mode shows a page number at all, and so whether it has anything to wait for
+    /// while the sweep runs. ``percent`` does not: it is derived from the locator alone.
+    var needsPageCount: Bool {
+        switch self {
+        case .off, .percent: return false
+        case .page, .pagePercent, .chapterPagePercent: return true
+        // Depends on which slots are on; see ``ReaderPositionDisplay/isPageCountLoading``.
+        case .custom: return true
+        }
+    }
+}
+
+/// Where ``PositionDisplayMode``'s single string sits in the footer.
+///
+/// Spelled left/centre/right rather than SwiftUI's leading/centre/trailing because that is what
+/// the setting means to the reader: a footer the reader has pinned left should stay left. The
+/// labels and the layout agree in this app, which ships one language.
+public enum PositionDisplayAlignment: String, Codable, CaseIterable, Sendable {
+    case left
+    case center
+    case right
+
+    public var label: String {
+        switch self {
+        case .left: return "Left"
+        case .center: return "Center"
+        case .right: return "Right"
+        }
+    }
+}
+
+/// Where one fact sits under ``PositionDisplayMode/custom`` -- the per-fact counterpart to
+/// ``PositionDisplayAlignment``, plus an "off" state so each fact can be hidden on its own
+/// rather than only in the combinations the other modes offer.
+///
+/// Several facts may share a slot; ``ReaderPositionDisplay/slotTexts(settings:locator:totalPositions:pageCount:suppressPageCounts:)``
+/// decides how they are joined.
+public enum PositionSlot: String, Codable, CaseIterable, Sendable {
+    case off
+    case left
+    case center
+    case right
+
+    public var label: String {
+        switch self {
+        case .off: return "Off"
+        case .left: return "Left"
+        case .center: return "Center"
+        case .right: return "Right"
+        }
+    }
+}
+
 /// In-book reading preferences: how a book's text is rendered, as opposed to `AppSettings`, which
 /// is the app's own chrome.
 ///
@@ -205,9 +308,6 @@ public enum ReaderColumnCount: String, Codable, CaseIterable, Sendable {
 ///   port; they are just not settings an EPUB reader has any use for. The Android store keeps two
 ///   separate persisted objects for exactly this reason, which is why
 ///   ``ReaderPreferencesStore`` already has a comic key it does not yet write to.
-/// - **The position footer** (`showChapterTitle`, `positionDisplayMode` and the four fields that
-///   arrange it) is 3g. Every mode it offers but one needs a page *count*, and the count is what
-///   3g computes; shipping the picker first would mean five of six modes rendering nothing.
 /// - **`volumeButtonsPageTurn`** has no iOS counterpart. Android reads it in
 ///   `dispatchKeyEvent`; iOS gives an app no hardware volume key events at all. The nearest
 ///   thing is watching `AVAudioSession.outputVolume` change and clamping it back, which fights
@@ -261,12 +361,45 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     ///
     /// Android applies this as plain `View` padding around the navigator's container, because its
     /// comment is right that `pageMargins` is horizontal-only and the Kotlin toolkit has no
-    /// vertical equivalent. **The Swift toolkit does**: the navigator asks its delegate for
-    /// `navigatorContentInset()` every time settings are applied, and falls back to
-    /// `Configuration.contentInset` otherwise. So this stays inside Readium here, where the text
-    /// reflows into the smaller box instead of being clipped by a padded container -- see
-    /// `ReaderViewModel.navigatorContentInset`.
+    /// vertical equivalent. The Swift toolkit *does* have one -- `Configuration.contentInset` --
+    /// so this stays inside Readium here, where the text reflows into the smaller box instead of
+    /// being clipped by a padded container.
+    ///
+    /// It is the one setting that cannot be submitted live. `contentInset` is read when a spread
+    /// loads, not when preferences are applied: `submitPreferences` only repaints the background
+    /// and toggles pagination scrolling, and the spread views' own `applySettings()` is what
+    /// calls `updateContentInset()`. So changing this rebuilds the navigator around the
+    /// already-parsed publication -- see `ReaderViewModel.apply(_:previous:)`.
     public var verticalMargin: Double
+
+    /// The current chapter's title, over the top of the page.
+    ///
+    /// App-level chrome computed from the live locator and the table of contents, not a Readium
+    /// preference -- same as the footer below.
+    public var showChapterTitle: Bool
+
+    /// What the footer shows, if anything.
+    public var positionDisplayMode: PositionDisplayMode
+    /// Where ``positionDisplayMode``'s string sits. Ignored by ``PositionDisplayMode/custom``,
+    /// which places each fact itself.
+    public var positionDisplayAlignment: PositionDisplayAlignment
+
+    /// Where the book-wide percent sits under ``PositionDisplayMode/custom``; ignored by every
+    /// other mode.
+    ///
+    /// The defaults put the percent beside the book page in the centre and the chapter page out
+    /// to the right -- the arrangement `custom` exists for -- so picking the mode is useful
+    /// before touching any of the three slots.
+    public var positionPercentSlot: PositionSlot
+    /// Where the book-wide page ("206 of 272") sits under ``PositionDisplayMode/custom``.
+    public var positionBookPageSlot: PositionSlot
+    /// Where the within-chapter page ("4/12") sits under ``PositionDisplayMode/custom``.
+    public var positionChapterPageSlot: PositionSlot
+    /// How two facts sharing a slot are joined: on, with a middot ("206 of 272 · 67.3%"); off,
+    /// with the percent in parentheses the way ``PositionDisplayMode/pagePercent`` has always
+    /// shown it ("206 of 272 (67.3%)"). Only consulted when a slot actually holds more than one
+    /// fact.
+    public var positionSlotsUseMiddot: Bool
 
     public init(
         theme: ReaderTheme? = nil,
@@ -285,7 +418,14 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         layout: ReaderLayout = .paginated,
         columnCount: ReaderColumnCount = .auto,
         pageMargins: Double? = nil,
-        verticalMargin: Double = 0
+        verticalMargin: Double = 0,
+        showChapterTitle: Bool = false,
+        positionDisplayMode: PositionDisplayMode = .off,
+        positionDisplayAlignment: PositionDisplayAlignment = .center,
+        positionPercentSlot: PositionSlot = .center,
+        positionBookPageSlot: PositionSlot = .center,
+        positionChapterPageSlot: PositionSlot = .right,
+        positionSlotsUseMiddot: Bool = false
     ) {
         self.theme = theme
         self.customBackgroundHex = customBackgroundHex
@@ -304,6 +444,13 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         self.columnCount = columnCount
         self.pageMargins = pageMargins
         self.verticalMargin = verticalMargin
+        self.showChapterTitle = showChapterTitle
+        self.positionDisplayMode = positionDisplayMode
+        self.positionDisplayAlignment = positionDisplayAlignment
+        self.positionPercentSlot = positionPercentSlot
+        self.positionBookPageSlot = positionBookPageSlot
+        self.positionChapterPageSlot = positionChapterPageSlot
+        self.positionSlotsUseMiddot = positionSlotsUseMiddot
     }
 
     /// Decoding tolerates a blob written by a build with fewer fields, or more.
@@ -331,7 +478,14 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
             layout: try c.decodeIfPresent(ReaderLayout.self, forKey: .layout) ?? .paginated,
             columnCount: try c.decodeIfPresent(ReaderColumnCount.self, forKey: .columnCount) ?? .auto,
             pageMargins: try c.decodeIfPresent(Double.self, forKey: .pageMargins),
-            verticalMargin: try c.decodeIfPresent(Double.self, forKey: .verticalMargin) ?? 0
+            verticalMargin: try c.decodeIfPresent(Double.self, forKey: .verticalMargin) ?? 0,
+            showChapterTitle: try c.decodeIfPresent(Bool.self, forKey: .showChapterTitle) ?? false,
+            positionDisplayMode: try c.decodeIfPresent(PositionDisplayMode.self, forKey: .positionDisplayMode) ?? .off,
+            positionDisplayAlignment: try c.decodeIfPresent(PositionDisplayAlignment.self, forKey: .positionDisplayAlignment) ?? .center,
+            positionPercentSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionPercentSlot) ?? .center,
+            positionBookPageSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionBookPageSlot) ?? .center,
+            positionChapterPageSlot: try c.decodeIfPresent(PositionSlot.self, forKey: .positionChapterPageSlot) ?? .right,
+            positionSlotsUseMiddot: try c.decodeIfPresent(Bool.self, forKey: .positionSlotsUseMiddot) ?? false
         )
     }
 }
@@ -464,6 +618,11 @@ public extension ReaderSettings {
     /// **``theme`` is deliberately absent.** Colours do not reflow text, so re-sweeping a
     /// 500-resource book because the reader switched to Sepia would be minutes of work for an
     /// identical answer.
+    ///
+    /// **So is everything about the footer** -- ``positionDisplayMode`` and the slots. They
+    /// decide how a page number is *displayed*; nothing about them moves a word on the page.
+    /// Including one would throw away a finished sweep because the reader nudged the footer from
+    /// centre to right, which is the most expensive possible response to a cosmetic choice.
     ///
     /// **``columnCount`` is deliberately present, where Android's fingerprint has no such
     /// field.** It could not: its toolkit offered only `AUTO`. Here one column and two are a
