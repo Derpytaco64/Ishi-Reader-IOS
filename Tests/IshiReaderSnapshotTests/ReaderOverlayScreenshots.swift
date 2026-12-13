@@ -124,15 +124,13 @@ private struct PositionBarGallery: View {
                 // between the other two, which differ in width.
                 labelled("Custom slots") {
                     ReaderPositionBar(
-                        text: nil,
-                        slots: PositionSlotTexts(
-                            left: "75.7%",
-                            center: "206 of 272",
-                            right: "4/12"
+                        footer: ReaderFooter(
+                            slots: PositionSlotTexts(
+                                left: "75.7%",
+                                center: "206 of 272",
+                                right: "4/12"
+                            )
                         ),
-                        alignment: .center,
-                        isLoading: false,
-                        loadingProgress: nil,
                         colors: colors
                     )
                 }
@@ -141,22 +139,18 @@ private struct PositionBarGallery: View {
                 // beside whatever the centre cell still holds.
                 labelled("Counting, 62%") {
                     ReaderPositionBar(
-                        text: nil,
-                        slots: PositionSlotTexts(center: "48.0%"),
-                        alignment: .center,
-                        isLoading: true,
-                        loadingProgress: 0.62,
+                        footer: ReaderFooter(
+                            slots: PositionSlotTexts(center: "48.0%"),
+                            isLoading: true,
+                            loadingProgress: 0.62
+                        ),
                         colors: colors
                     )
                 }
 
                 labelled("Counting, start unknown") {
                     ReaderPositionBar(
-                        text: nil,
-                        slots: nil,
-                        alignment: .center,
-                        isLoading: true,
-                        loadingProgress: nil,
+                        footer: ReaderFooter(isLoading: true),
                         colors: colors
                     )
                 }
@@ -173,11 +167,7 @@ private struct PositionBarGallery: View {
     ) -> some View {
         labelled(caption) {
             ReaderPositionBar(
-                text: text,
-                slots: nil,
-                alignment: alignment,
-                isLoading: false,
-                loadingProgress: nil,
+                footer: ReaderFooter(text: text, alignment: alignment),
                 colors: colors
             )
         }

@@ -1,4 +1,6 @@
+import Combine
 import SwiftUI
+import UIKit
 
 /// The reader, presented over everything else.
 public struct ReaderScreen: View {
@@ -32,6 +34,12 @@ struct ReaderContent: View {
     let onClose: () -> Void
 
     @Environment(\.appSettings) private var settings
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The colours the two page overlays draw themselves in -- the *book's* theme, not the app's.
+    private var pageColors: ReaderPageColors {
+        ReaderPageColors(settings: model.settings)
+    }
 
     var body: some View {
         ZStack {
@@ -57,6 +65,7 @@ struct ReaderContent: View {
         .statusBarHidden(!model.isChromeVisible)
         .animation(.easeInOut(duration: 0.2), value: model.isChromeVisible)
         .animation(.easeInOut(duration: 0.2), value: model.returnLocator)
+        .animation(.easeInOut(duration: 0.2), value: model.footer)
         .sheet(isPresented: $model.isShowingContents) {
             ContentsPanel(entries: model.tableOfContents) { entry in
                 Task { await model.go(to: entry) }
@@ -66,67 +75,55 @@ struct ReaderContent: View {
             ReaderSettingsSheet(
                 settings: $model.settings,
                 isModified: model.isSettingsModified,
-                onReset: model.resetSettings
+                onReset: model.resetSettings,
+                onRecalculate: model.recalculatePageCounts
             )
+        }
+        // Measuring a book holds several hidden web views, and iOS answers memory pressure by
+        // killing the app rather than by slowing it down -- which, for a reader, means losing
+        // their place. So the sweep gives them back whenever the app is not in front, and picks up
+        // where it left off on return.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.resumeSweep()
+            } else {
+                model.suspendSweep()
+            }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: UIApplication.didReceiveMemoryWarningNotification
+            )
+        ) { _ in
+            model.suspendSweep()
         }
     }
 
     // MARK: - Chrome
 
-    /// Title and a way out, over the top of the page.
+    /// Title and a way out over the top of the page, and the position indicator under it.
     ///
-    /// Only ever at the top: Android's reader also has a bottom bar with a chapter slider and a
-    /// page count, and both of those need the sweeper (3g). A bar with nothing in it would be
-    /// worse than none.
+    /// The chapter title sits *behind* the title bar rather than below it, so that it is at the
+    /// top of the screen when the chrome is away -- which is when it is wanted -- and simply
+    /// covered when the chrome is up, which already names the chapter on its second line. The
+    /// chrome's own fade reveals it, so neither needs to know about the other.
+    ///
+    /// Android instead keeps them stacked and pads the chapter bar by the status-bar inset when
+    /// the chrome is hidden. That works there because its bars are added and removed; here the
+    /// title bar fades rather than leaving, so it holds its space and a stacked chapter bar would
+    /// float in the middle of the page whenever the chrome was away.
+    ///
+    /// The one thing still missing against Android's reader is the chapter slider.
     private var chrome: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button(action: onClose) {
-                    Image(systemName: "chevron.left")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 32, height: 32)
-                }
-                .accessibilityLabel("Close")
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model.book.title)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    // Under the book's title rather than replacing it: knowing which book is open
-                    // still matters, and the chapter is often missing entirely.
-                    if let chapter = model.chapterTitle {
-                        Text(chapter)
-                            .font(.caption)
-                            .foregroundStyle(IshiTheme.onSurfaceVariant)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+            ZStack(alignment: .top) {
+                if model.settings.showChapterTitle, let chapter = model.chapterTitle {
+                    ReaderChapterTitleBar(title: chapter, colors: pageColors)
+                        .allowsHitTesting(false)
                 }
 
-                Spacer(minLength: 0)
-
-                Button { model.isShowingSettings = true } label: {
-                    Image(systemName: "textformat.size")
-                        .font(.body.weight(.medium))
-                        .frame(width: 32, height: 32)
-                }
-                .accessibilityLabel("Reading settings")
-
-                Button { model.isShowingContents = true } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.body.weight(.medium))
-                        .frame(width: 32, height: 32)
-                }
-                .accessibilityLabel("Contents")
-                .disabled(model.tableOfContents.isEmpty)
+                topBar
             }
-            .foregroundStyle(IshiTheme.onSurface)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(.bar)
-            .opacity(model.isChromeVisible ? 1 : 0)
-            .allowsHitTesting(model.isChromeVisible)
 
             // Outside the chrome's opacity on purpose. It persists until it is used or dismissed,
             // with no timeout, so hiding it along with the chrome would strand a reader who had
@@ -134,7 +131,62 @@ struct ReaderContent: View {
             if model.returnLocator != nil { returnBar }
 
             Spacer(minLength: 0)
+
+            if model.footer.hasContent {
+                ReaderPositionBar(footer: model.footer, colors: pageColors)
+                    .allowsHitTesting(false)
+            }
         }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Button(action: onClose) {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Close")
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.book.title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                // Under the book's title rather than replacing it: knowing which book is open
+                // still matters, and the chapter is often missing entirely.
+                if let chapter = model.chapterTitle {
+                    Text(chapter)
+                        .font(.caption)
+                        .foregroundStyle(IshiTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Button { model.isShowingSettings = true } label: {
+                Image(systemName: "textformat.size")
+                    .font(.body.weight(.medium))
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Reading settings")
+
+            Button { model.isShowingContents = true } label: {
+                Image(systemName: "list.bullet")
+                    .font(.body.weight(.medium))
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Contents")
+            .disabled(model.tableOfContents.isEmpty)
+        }
+        .foregroundStyle(IshiTheme.onSurface)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .opacity(model.isChromeVisible ? 1 : 0)
+        .allowsHitTesting(model.isChromeVisible)
     }
 
     /// Undo for a jump out of the contents panel, which is the one navigation a reader cannot

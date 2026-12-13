@@ -12,9 +12,10 @@ import ReadiumShared
 /// where here it becomes `errorMessage` like any other. The toolkit's own SwiftUI guide assembles
 /// it this way too -- construct the navigator, then hand it to the wrapper.
 ///
-/// **Scope.** What is left of Phase 3 is 3g: the dynamic page count and the exact-page sweeper,
-/// which is also what unlocks the position footer and the chapter slider. Annotations are Phase 4
-/// and comics are Phase 7; both are noted at the call sites they will touch.
+/// **Scope.** Annotations are Phase 4 and comics are Phase 7; both are noted at the call sites
+/// they will touch. The chapter slider is the one piece of Android's reader chrome still missing
+/// here, and it is deliberately last: it needs no page counts, having always navigated by the
+/// coarse `totalProgression`.
 @MainActor
 @Observable
 public final class ReaderViewModel {
@@ -81,6 +82,82 @@ public final class ReaderViewModel {
 
     private var storedSettings = ReaderSettings()
 
+    /// Real, layout-aware page numbers for this book at these settings.
+    ///
+    /// Nil until something is known, and in scrolled layout always: a continuous column has no
+    /// pages to count. ``DynamicPageCount/isLoading`` separates "being measured" from "measured",
+    /// which is what lets the footer show a ring rather than a number that is about to change.
+    public private(set) var pageCount: DynamicPageCount?
+
+    /// What the bar across the bottom of the page should say right now.
+    ///
+    /// Computed rather than stored: every input is already observed, and keeping a derived copy in
+    /// step with five of them by hand is how a footer ends up a page behind.
+    public var footer: ReaderFooter {
+        let mode = storedSettings.positionDisplayMode
+        let isLoading = ReaderPositionDisplay.isPageCountLoading(
+            mode: mode,
+            settings: storedSettings,
+            locator: currentLocator,
+            pageCount: pageCount
+        )
+        return ReaderFooter(
+            text: isLoading ? nil : ReaderPositionDisplay.text(
+                mode: mode,
+                locator: currentLocator,
+                totalPositions: totalPositions,
+                pageCount: pageCount
+            ),
+            slots: mode == .custom
+                ? ReaderPositionDisplay.slotTexts(
+                    settings: storedSettings,
+                    locator: currentLocator,
+                    totalPositions: totalPositions,
+                    pageCount: pageCount,
+                    suppressPageCounts: isLoading
+                )
+                : nil,
+            alignment: storedSettings.positionDisplayAlignment,
+            isLoading: isLoading,
+            loadingProgress: pageCount?.loadingProgress
+        )
+    }
+
+    private let pageCounts: ExactPageCountRepository
+
+    /// Turns viewport reports into page numbers. Rebuilt with the navigator, being keyed to the
+    /// reading order.
+    private var tracker: DynamicPageCountTracker?
+
+    /// The coarse `positions()` count, which the footer falls back to before a sweep has finished
+    /// and uses for good in scrolled layout.
+    private var totalPositions: Int?
+
+    /// Where the sweep's hidden navigators come from. Built alongside the reading navigator, or
+    /// injected -- which is what lets the orchestration be tested with no web views at all.
+    private var staging: (any SweepStaging)?
+    private let injectedStaging: (any SweepStaging)?
+
+    /// The one task every piece of sweep-related work runs on, in turn. Serialising them is not an
+    /// optimisation: two sweeps sharing one set of measurers would drive the same navigators
+    /// through two reading orders at once and record whichever reply landed last.
+    private var sweepTask: Task<Void, Never>?
+
+    /// The layout the current page counts belong to. Nil means nothing has been resolved yet, and
+    /// is also how a forced recalculation gets past the "nothing has changed" guard.
+    private var currentFingerprint: String?
+
+    /// When the reader last turned a page, for the sweep's idle gate.
+    private var lastNavigationAt = ContinuousClock.now
+
+    /// Whether page numbers are off the table for the layout the reader is in.
+    ///
+    /// Needed because the tracker holds its last answer and ``publishPageCount()`` runs on every
+    /// viewport report. Without this, a page turn in scrolled layout -- or on a device that could
+    /// not build a measurer -- would put the previous paginated count straight back on screen, one
+    /// report after it was cleared.
+    private var pageCountsUnavailable = false
+
     private let loader: PublicationLoader
     private let positions: PositionRepository
     private let readerPreferences: ReaderPreferencesStore
@@ -120,12 +197,16 @@ public final class ReaderViewModel {
         book: Book,
         loader: PublicationLoader,
         positions: PositionRepository,
-        readerPreferences: ReaderPreferencesStore
+        readerPreferences: ReaderPreferencesStore,
+        pageCounts: ExactPageCountRepository,
+        staging: (any SweepStaging)? = nil
     ) {
         self.book = book
         self.loader = loader
         self.positions = positions
         self.readerPreferences = readerPreferences
+        self.pageCounts = pageCounts
+        self.injectedStaging = staging
     }
 
     /// Fetches the book if this device does not have it, parses it, and builds the navigator.
@@ -162,6 +243,12 @@ public final class ReaderViewModel {
             ? TOCEntry.fromReadingOrder(publication.readingOrder)
             : tocEntries
 
+        tracker = DynamicPageCountTracker(readingOrder: publication.readingOrder)
+        // The coarse count, which the footer shows until a sweep replaces it and keeps for good
+        // in scrolled layout. Readium derives it from resource length rather than from layout, so
+        // it costs nothing but is only ever an estimate of a page.
+        totalPositions = (try? await publication.positions().get())?.count
+
         let initialLocation = await savedLocation(in: publication)
         currentLocator = initialLocation
         chapterTitle = initialLocation.flatMap { chapters?.title(for: $0) }
@@ -197,6 +284,15 @@ public final class ReaderViewModel {
                 self?.toggleChrome()
                 return true
             })
+
+            // The reading navigator hosts the sweep's hidden ones: it is a view controller that
+            // is in a window whenever the reader is looking at it, and nothing renders outside
+            // one. Rebuilt with it, since it holds a reference to it.
+            staging?.dismantle()
+            staging = injectedStaging ?? NavigatorSweepStaging(
+                publication: publication,
+                host: navigator
+            )
 
             self.navigator = navigator
         } catch {
@@ -251,6 +347,11 @@ public final class ReaderViewModel {
         } else {
             navigator.submitPreferences(settings.toEPUBPreferences())
         }
+
+        // Most of these settings reflow the page, which changes its page count. The fingerprint
+        // decides whether that is actually true, so this is safe to call for any change -- a
+        // theme switch computes the same fingerprint and stops there.
+        resolvePageCountsIfNeeded()
     }
 
     /// Back to the publisher's own styling, everywhere.
@@ -259,11 +360,20 @@ public final class ReaderViewModel {
     }
 
     public func retry() async {
+        sweepTask?.cancel()
+        sweepTask = nil
+        staging?.dismantle()
+        staging = nil
         navigator = nil
         publication = nil
         pageTurns = nil
         currentLocator = nil
         returnLocator = nil
+        tracker = nil
+        pageCount = nil
+        totalPositions = nil
+        currentFingerprint = nil
+        pageCountsUnavailable = false
         await load()
     }
 
@@ -294,6 +404,278 @@ public final class ReaderViewModel {
     /// rid of it short of using -- and so undoing -- the jump.
     public func dismissReturn() {
         returnLocator = nil
+    }
+
+    // MARK: - Page counts
+
+    /// How long the reader has to be still before the sweep will measure another resource.
+    ///
+    /// Measuring is rendering, and it competes with the page the reader is actually looking at for
+    /// the main thread. Re-checked rather than slept through: every page turn pushes
+    /// ``lastNavigationAt`` forward, so a reader turning pages steadily holds the sweep off until
+    /// they settle rather than getting a stutter every two seconds.
+    private static let sweepIdleThreshold: Duration = .seconds(2)
+
+    /// Starts resolving the page count if the layout it would be measured against has changed.
+    ///
+    /// Called on every viewport change, so the cheap part is synchronous: compute the fingerprint,
+    /// compare, and do nothing when it matches -- which is the common case, since turning a page
+    /// does not change the layout. The first viewport is also the first proof the navigator has a
+    /// frame, which is what makes this the right trigger rather than ``load()``: a fingerprint
+    /// taken before layout would describe a zero-sized screen, and the answer would be cached
+    /// under it.
+    private func resolvePageCountsIfNeeded() {
+        // A scrolled resource is one continuous column, so its viewport covers all of it and every
+        // count is 1. Nothing to measure -- and any counts from a previous paginated session
+        // describe a layout the reader is no longer looking at, so they go too and the footer
+        // falls back to the coarse positions until paginated layout comes back.
+        guard storedSettings.layout != .scrolled else {
+            guard !pageCountsUnavailable else { return }
+            sweepTask?.cancel()
+            staging?.dismantle()
+            currentFingerprint = nil
+            pageCountsUnavailable = true
+            pageCount = nil
+            return
+        }
+
+        guard let size = staging?.contentSize else { return }
+        let fingerprint = storedSettings.layoutFingerprint(
+            width: size.width,
+            height: size.height
+        )
+        guard fingerprint != currentFingerprint else { return }
+
+        // Claimed here, synchronously, rather than inside the task: several viewport reports
+        // arrive for one layout change, and a fingerprint claimed after an await would let every
+        // one of them enqueue the same sweep.
+        currentFingerprint = fingerprint
+        pageCountsUnavailable = false
+        tracker?.markLoading()
+        publishPageCount()
+
+        enqueueSweepWork { [weak self] in
+            guard let self else { return }
+            await self.resolvePageCounts(fingerprint: fingerprint, size: size)
+        }
+    }
+
+    /// Runs one piece of sweep work after whatever was already queued, cancelling that first.
+    ///
+    /// The queue is the whole concurrency story for this feature. Android uses a mutex and
+    /// re-checks the fingerprint after acquiring it; chaining the tasks gets the same guarantee
+    /// without a lock, on an actor that is already serial.
+    private func enqueueSweepWork(_ work: @escaping @MainActor () async -> Void) {
+        let previous = sweepTask
+        previous?.cancel()
+        sweepTask = Task {
+            await previous?.value
+            // A newer change may have superseded this one before it ever got a turn.
+            guard !Task.isCancelled else { return }
+            await work()
+        }
+    }
+
+    private func resolvePageCounts(fingerprint: String, size: CGSize) async {
+        guard let publication, let tracker, let staging else { return }
+
+        let key = await pageCounts.cacheKey(
+            manifestURL: book.manifestURL,
+            fingerprint: fingerprint
+        )
+
+        if let cached = await pageCounts.counts(forKey: key) {
+            // A newer fingerprint may have won while this read was in flight, in which case these
+            // counts describe a layout nobody is looking at.
+            guard currentFingerprint == fingerprint else { return }
+            tracker.apply(countsByHref: cached)
+            publishPageCount()
+            saveExactPercent()
+            return
+        }
+
+        await sweepPageCounts(
+            publication: publication,
+            tracker: tracker,
+            staging: staging,
+            key: key,
+            fingerprint: fingerprint
+        )
+    }
+
+    private func sweepPageCounts(
+        publication: Publication,
+        tracker: DynamicPageCountTracker,
+        staging: any SweepStaging,
+        key: String,
+        fingerprint: String
+    ) async {
+        let measurers = staging.makeMeasurers(
+            count: NavigatorSweepStaging.recommendedMeasurerCount,
+            preferences: storedSettings.toEPUBPreferences()
+        )
+        guard !measurers.isEmpty else {
+            // Nothing can be measured, so stop claiming to be measuring: the footer falls back to
+            // the coarse count rather than spinning for the rest of the session.
+            Log.reader.error("no sweep measurers could be built; keeping the coarse page count")
+            // The fingerprint stays claimed: retrying on every page turn would build nothing,
+            // over and over, for the rest of the session. A real layout change still gets a fresh
+            // attempt, which is the only thing that could plausibly succeed where this failed.
+            pageCountsUnavailable = true
+            pageCount = nil
+            return
+        }
+
+        // A sweep of a long book takes minutes and leaving the book cancels it, so pick up
+        // whatever an earlier attempt at this exact book and layout already measured. Nothing is
+        // ever *shown* from a partial -- the total would be short by however much is unmeasured --
+        // it only seeds the sweep and its progress.
+        var resumeFrom = await pageCounts.partialCounts(forKey: key) ?? [:]
+
+        // The resource on screen has already measured itself, for free, through the same viewport
+        // reports that drive the live page number. One fewer render, and it is the one resource
+        // whose measurement would have been most disruptive to take.
+        if let measured = tracker.measuredCurrentResource {
+            resumeFrom[measured.href] = measured.pages
+        }
+
+        guard currentFingerprint == fingerprint else { return }
+
+        let counts = await PageCountSweeper(readingOrder: publication.readingOrder).sweep(
+            measurers: measurers,
+            previouslyMeasured: resumeFrom,
+            awaitIdle: { [weak self] in
+                guard let self else { return }
+                await self.awaitReaderIdle()
+            },
+            onProgress: { [weak self] completed, total in
+                guard let self else { return }
+                self.tracker?.reportProgress(completed: completed, total: total)
+                self.publishPageCount()
+            },
+            onCheckpoint: { [pageCounts] measured in
+                await pageCounts.savePartial(measured, forKey: key)
+            }
+        )
+
+        staging.dismantle()
+
+        // **The cancellation check is load-bearing.** A cancelled sweep returns what it managed to
+        // measure, which is a *partial* answer -- and writing that into the completed row would
+        // leave this book with a page count permanently short by whatever was left, and nothing to
+        // ever correct it. The sweeper's own final flush has already stored the same counts as a
+        // partial, so leaving the book costs the completed row and nothing else.
+        guard !Task.isCancelled, currentFingerprint == fingerprint else { return }
+
+        await pageCounts.save(counts, forKey: key)
+        // The resume checkpoint has served its purpose: the same counts now live in the completed
+        // row, which the cache read above finds without a sweep at all.
+        await pageCounts.clearPartial(forKey: key)
+
+        guard currentFingerprint == fingerprint else { return }
+        tracker.apply(countsByHref: counts)
+        publishPageCount()
+        saveExactPercent()
+    }
+
+    /// Suspends until the reader has been still long enough that measuring will not compete with
+    /// the page they are reading.
+    private func awaitReaderIdle() async {
+        while !Task.isCancelled {
+            let remaining = Self.sweepIdleThreshold - (ContinuousClock.now - lastNavigationAt)
+            guard remaining > .zero else { return }
+            try? await Task.sleep(for: remaining)
+        }
+    }
+
+    private func publishPageCount() {
+        guard !pageCountsUnavailable else { return }
+        pageCount = tracker?.state
+    }
+
+    /// Throws this book's page counts away and measures it again.
+    ///
+    /// The only way out of two states that cannot correct themselves: a count left wrong by a
+    /// sweep that gave up on some resource, and a cached progress percentage sitting behind the
+    /// reader's real position. Both are cache entries under a fingerprint that has not changed, so
+    /// nothing recomputes them on its own.
+    public func recalculatePageCounts() {
+        guard storedSettings.layout != .scrolled else { return }
+
+        enqueueSweepWork { [weak self] in
+            guard let self else { return }
+            await self.pageCounts.deleteAll(manifestURL: self.book.manifestURL)
+            await self.positions.clearExactPercent(manifestURL: self.book.manifestURL)
+
+            // Both caches are gone, so the guard that normally skips an unchanged layout has to go
+            // with them -- it is the only thing that would stop the fresh sweep.
+            self.currentFingerprint = nil
+            self.pageCountsUnavailable = false
+            self.tracker?.markLoading()
+            self.publishPageCount()
+
+            guard let size = self.staging?.contentSize else { return }
+            let fingerprint = self.storedSettings.layoutFingerprint(
+                width: size.width,
+                height: size.height
+            )
+            self.currentFingerprint = fingerprint
+            await self.resolvePageCounts(fingerprint: fingerprint, size: size)
+        }
+    }
+
+    /// Stops a sweep and gives its web views back.
+    ///
+    /// Called when the reader leaves the app, or when the system warns about memory. Several
+    /// hidden `WKWebView`s on top of the one being read is real memory, and iOS answers pressure
+    /// by killing the app rather than by slowing it down -- which, for a reader, means losing
+    /// their place. Nothing measured is lost: the sweeper checkpoints as it goes and flushes once
+    /// more on the way out, so resuming picks up from there.
+    public func suspendSweep() {
+        guard sweepTask != nil || staging != nil else { return }
+        sweepTask?.cancel()
+        staging?.dismantle()
+        // Cleared so that returning re-resolves: the completed row will still be missing, and the
+        // partial one will be found and resumed from.
+        currentFingerprint = nil
+    }
+
+    /// Waits for the queued page-count work to finish.
+    ///
+    /// Not internal to spare the screen a call it does not need -- it never waits for this, since
+    /// the footer simply shows a ring until the counts land. It exists because every part of this
+    /// feature is a task chained behind the last, and a test that could not wait for the chain
+    /// would be asserting on whichever moment it happened to catch.
+    func flushPageCounts() async {
+        await sweepTask?.value
+    }
+
+    /// Picks a suspended sweep back up, if anything is left to measure.
+    public func resumeSweep() {
+        resolvePageCountsIfNeeded()
+    }
+
+    /// Caches the page-accurate progress percentage alongside the reader's position.
+    ///
+    /// Strictly the real one: ``ReaderPositionDisplay/exactPageFraction(pageCount:locator:)``
+    /// refuses the coarse fallback, so a figure derived from `positions()` is never cached as
+    /// though it came from a finished sweep. It would then be indistinguishable from the locator's
+    /// own progression for as long as it sat there.
+    private func saveExactPercent() {
+        guard
+            let currentLocator,
+            let fraction = ReaderPositionDisplay.exactPageFraction(
+                pageCount: pageCount,
+                locator: currentLocator
+            )
+        else {
+            return
+        }
+
+        let percent = roundPercent(fraction)
+        Task { [positions, manifestURL = book.manifestURL] in
+            await positions.saveExactPercent(manifestURL: manifestURL, percent: percent)
+        }
     }
 
     // MARK: - Position
@@ -328,6 +710,8 @@ public final class ReaderViewModel {
             await previous?.value
             await positions.savePosition(manifestURL: manifestURL, locator: json)
         }
+
+        saveExactPercent()
     }
 
     /// Lets the screen wait for the writes before it goes away. Without it, closing the reader on
@@ -349,7 +733,27 @@ extension ReaderViewModel: EPUBNavigatorDelegate {
     public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
         currentLocator = locator
         chapterTitle = chapters?.title(for: locator)
+        // Pushes the sweep's idle gate forward, so a reader turning pages steadily is never
+        // competing with a measurement for the main thread.
+        lastNavigationAt = ContinuousClock.now
         save(locator)
+    }
+
+    /// Every relayout of the resource on screen, with the range of it that is visible.
+    ///
+    /// This is the callback that replaces Android's `PaginationListener`, and it carries more:
+    /// the width of the visible progression range is the reciprocal of the resource's page count,
+    /// so the resource being read measures itself as a side effect of being read.
+    ///
+    /// It is also the first proof that the navigator has a frame, which is why the page-count
+    /// resolution is triggered from here rather than from ``load()``.
+    public func navigator(
+        _ navigator: any ViewportObservingNavigator,
+        viewportDidChange viewport: NavigatorViewport?
+    ) {
+        tracker?.viewportDidChange(viewport)
+        publishPageCount()
+        resolvePageCountsIfNeeded()
     }
 
     /// `NavigatorError` has exactly one case, `copyForbidden`, raised when a DRM licence refuses a
@@ -374,7 +778,10 @@ public extension ReaderViewModel {
         chapterTitle: String? = nil,
         tableOfContents: [TOCEntry] = [],
         showsReturn: Bool = false,
-        settings: ReaderSettings = ReaderSettings()
+        settings: ReaderSettings = ReaderSettings(),
+        pageCount: DynamicPageCount? = nil,
+        locator: Locator? = nil,
+        totalPositions: Int? = nil
     ) -> ReaderViewModel {
         let api = APIClient()
         let database = try! IshiDatabase.inMemory()
@@ -386,7 +793,8 @@ public extension ReaderViewModel {
             // the simulator's real defaults and leak into the next case.
             readerPreferences: ReaderPreferencesStore(
                 defaults: UserDefaults(suiteName: "preview.reader.\(UUID().uuidString)") ?? .standard
-            )
+            ),
+            pageCounts: ExactPageCountRepository(database: database)
         )
         model.storedSettings = settings
         model.isLoading = isLoading
@@ -394,6 +802,9 @@ public extension ReaderViewModel {
         model.isChromeVisible = isChromeVisible
         model.chapterTitle = chapterTitle
         model.tableOfContents = tableOfContents
+        model.pageCount = pageCount
+        model.currentLocator = locator
+        model.totalPositions = totalPositions
         if showsReturn {
             model.returnLocator = Locator(
                 href: AnyURL(string: "OEBPS/chapter-1.xhtml")!,

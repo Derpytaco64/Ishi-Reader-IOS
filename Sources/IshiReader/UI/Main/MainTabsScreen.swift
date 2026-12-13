@@ -147,7 +147,8 @@ public struct MainTabsScreen: View {
                     book: book,
                     loader: PublicationLoader(downloads: environment.downloads),
                     positions: environment.positions,
-                    readerPreferences: environment.readerPreferences
+                    readerPreferences: environment.readerPreferences,
+                    pageCounts: environment.pageCounts
                 ),
                 onClose: { readingBook = nil }
             )

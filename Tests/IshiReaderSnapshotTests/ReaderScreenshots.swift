@@ -239,6 +239,6 @@ private struct SettingsSheetHost: View {
     }
 
     var body: some View {
-        ReaderSettingsSheet(settings: $settings, isModified: isModified, onReset: {})
+        ReaderSettingsSheet(settings: $settings, isModified: isModified, onReset: {}, onRecalculate: {})
     }
 }

@@ -47,7 +47,8 @@ final class ReaderViewModelTests: XCTestCase {
                 downloads: BookDownloadRepository(api: api, directory: directory)
             ),
             positions: positions,
-            readerPreferences: ReaderPreferencesStore(defaults: defaults)
+            readerPreferences: ReaderPreferencesStore(defaults: defaults),
+            pageCounts: ExactPageCountRepository(database: database)
         )
     }
 

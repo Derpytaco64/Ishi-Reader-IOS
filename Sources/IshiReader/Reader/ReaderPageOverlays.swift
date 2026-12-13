@@ -47,6 +47,44 @@ struct ReaderChapterTitleBar: View {
     }
 }
 
+/// Everything the footer needs to draw itself, resolved.
+///
+/// One value rather than five parameters, so the view cannot be handed a combination that makes no
+/// sense -- both a single string and a set of slots, say, which are alternatives rather than
+/// companions. The model computes this; ``ReaderPositionBar`` only places it.
+public struct ReaderFooter: Equatable {
+
+    /// The single string every mode but ``PositionDisplayMode/custom`` renders.
+    public var text: String?
+    /// Set only for ``PositionDisplayMode/custom``, which places three facts itself.
+    public var slots: PositionSlotTexts?
+    /// Where ``text`` sits. Ignored when ``slots`` is set.
+    public var alignment: PositionDisplayAlignment
+    public var isLoading: Bool
+    /// 0-1 if the sweep knows how far along it is, nil for an indeterminate spinner.
+    public var loadingProgress: Double?
+
+    public init(
+        text: String? = nil,
+        slots: PositionSlotTexts? = nil,
+        alignment: PositionDisplayAlignment = .center,
+        isLoading: Bool = false,
+        loadingProgress: Double? = nil
+    ) {
+        self.text = text
+        self.slots = slots
+        self.alignment = alignment
+        self.isLoading = isLoading
+        self.loadingProgress = loadingProgress
+    }
+
+    /// Whether there is anything at all to draw. The bar is hidden entirely rather than left as an
+    /// empty strip of colour across the page.
+    public var hasContent: Bool {
+        isLoading || text != nil || slots?.isEmpty == false
+    }
+}
+
 /// The page/percent indicator across the bottom of the page.
 ///
 /// Takes resolved strings rather than a locator so that every decision about *what* to say lives
@@ -54,22 +92,8 @@ struct ReaderChapterTitleBar: View {
 /// decides where the strings sit.
 struct ReaderPositionBar: View {
 
-    /// The single string every mode but ``PositionDisplayMode/custom`` renders.
-    let text: String?
-    /// Set only for ``PositionDisplayMode/custom``, which places three facts itself.
-    let slots: PositionSlotTexts?
-    /// Where ``text`` sits. Ignored when ``slots`` is set.
-    let alignment: PositionDisplayAlignment
-    let isLoading: Bool
-    /// 0-1 if the sweep knows how far along it is, nil for an indeterminate spinner.
-    let loadingProgress: Double?
+    let footer: ReaderFooter
     let colors: ReaderPageColors
-
-    /// Whether there is anything at all to draw. The caller hides the bar entirely rather than
-    /// leaving an empty strip of colour across the page.
-    var hasContent: Bool {
-        isLoading || text != nil || slots?.isEmpty == false
-    }
 
     var body: some View {
         content
@@ -87,7 +111,7 @@ struct ReaderPositionBar: View {
 
     @ViewBuilder
     private var content: some View {
-        if let slots {
+        if let slots = footer.slots {
             // Three independently aligned siblings rather than an `HStack` of three cells, so the
             // centre fact sits on true screen centre. In a three-way split it would drift
             // off-centre whenever the two side facts differed in width -- which, being page
@@ -97,10 +121,10 @@ struct ReaderPositionBar: View {
                 center(slots.center)
                 cell(slots.right, alignment: .trailing)
             }
-        } else if isLoading {
-            indicator.frame(maxWidth: .infinity, alignment: alignment.frameAlignment)
-        } else if let text {
-            Text(text).frame(maxWidth: .infinity, alignment: alignment.frameAlignment)
+        } else if footer.isLoading {
+            indicator.frame(maxWidth: .infinity, alignment: footer.alignment.frameAlignment)
+        } else if let text = footer.text {
+            Text(text).frame(maxWidth: .infinity, alignment: footer.alignment.frameAlignment)
         }
     }
 
@@ -124,7 +148,7 @@ struct ReaderPositionBar: View {
     /// position, which is nobody's intent.
     @ViewBuilder
     private func center(_ text: String?) -> some View {
-        if isLoading {
+        if footer.isLoading {
             HStack(spacing: 6) {
                 indicator
                 if let text { Text(text) }
@@ -143,7 +167,7 @@ struct ReaderPositionBar: View {
     /// working" and "it is three-quarters done" are different messages.
     @ViewBuilder
     private var indicator: some View {
-        if let loadingProgress {
+        if let loadingProgress = footer.loadingProgress {
             Circle()
                 .trim(from: 0, to: min(max(loadingProgress, 0.02), 1))
                 .stroke(

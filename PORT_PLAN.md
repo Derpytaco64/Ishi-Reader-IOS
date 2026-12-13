@@ -312,7 +312,7 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3g-2 | The page-count cache and its layout fingerprint | done | |
 | 3g-3 | The sweeper: orchestration (a), hidden navigators (b) | done | |
 | 3g-4a | What the footer says: the position model and its arithmetic | done (`70fa7e0`) |
-| 3g-4b | The two page overlays, and the Display settings rows | |
+| 3g-4b | The two page overlays, and the Display settings rows | done (`306d29c`) |
 | 3g-4c | Wiring the sweep and the footer to the reader, and "Recalculate Page Numbers" | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
@@ -590,6 +590,40 @@ from `PERCENT`'s own one-decimal format used everywhere else in the app". Its im
 the shared `formatPercent` for both, which is one decimal. The port follows the code: one decimal
 everywhere, which is also what `roundPercent` already guarantees on this side. Noted only because
 it decides what iOS renders.
+
+**51. The staging takes preferences per sweep, not per book, and that is a bug fix rather than a
+style choice.** The first version captured the preferences when the staging was built, alongside
+the navigator. Since the model dismantles the measurers after every sweep, the *second* sweep of a
+session would have rebuilt its navigators from the stored preferences -- the ones the book was
+opened with -- and measured the font size the reader had just changed away from. The result is the
+worst shape a bug can take here: a plausible page count for a layout nobody is looking at, written
+into the cache as though it were right, with nothing afterwards able to tell it was wrong. Passing
+them to `makeMeasurers` makes it impossible to forget, and `EPUBPreferences` is `Hashable`, so the
+staging can also notice a mismatch and rebuild.
+
+**52. Publishing the page count needs a "not available" state, because the tracker keeps its last
+answer.** `publishPageCount()` runs on every viewport report, and the tracker holds whatever it was
+last told. So clearing the count when the reader switches to scrolled layout -- or when a device
+cannot build a single measurer -- was undone by the very next page turn, which republished the
+stale paginated count. A flag, rather than clearing the fingerprint, is also what stops a device
+that cannot measure from retrying on every page turn for the rest of the session.
+
+**53. A cancelled sweep must never be written to the completed row.** Leaving a book cancels the
+sweep, and the sweeper returns what it managed to measure -- a partial answer. Writing that where a
+finished one goes would leave the book with a page count permanently short by whatever was left,
+and nothing to correct it, since the cache read that follows would find it and never sweep again.
+The sweeper's own final flush has already stored the same counts as a *partial*, so the cancelled
+path costs the completed row and nothing else, and the next open resumes. One `Task.isCancelled`
+check carries all of that.
+
+**54. The measurer count is scaled by memory, not cores, and iOS gives no `isLowRamDevice`.**
+Android reads `ActivityManager.memoryClass` and bails to one worker on a low-RAM device. Neither
+exists here, so the port reads `ProcessInfo.physicalMemory` directly and keeps Android's other
+bound, half the core count. The reasoning is the same and matters more on this platform: every
+measurer is a `WKWebView` holding a rendered resource, and iOS answers memory pressure by killing
+the app rather than by slowing it down -- which for a reader means losing their place. Hence also
+the two things Android has no need of: the sweep is dismantled when the app leaves the foreground,
+and again on a memory warning.
 
 ## What the server source settles (read from Ishi-Read, not inferred)
 

@@ -10,9 +10,8 @@ import SwiftUI
 /// the app's own settings drawer.
 ///
 /// Ports `ReaderSettingsSheet.kt`'s structure, section for section. What is not here: Reading
-/// Direction and the two manga rows (Phase 7), the volume-keys toggle, which has no iOS
-/// counterpart at all (see ``ReaderSettings``), and "Recalculate Page Numbers", which needs the
-/// sweeper it triggers.
+/// Direction and the two manga rows (Phase 7), and the volume-keys toggle, which has no iOS
+/// counterpart at all -- see ``ReaderSettings``.
 struct ReaderSettingsSheet: View {
 
     @Binding var settings: ReaderSettings
@@ -20,6 +19,8 @@ struct ReaderSettingsSheet: View {
     /// would do something.
     let isModified: Bool
     let onReset: () -> Void
+    /// Throws this book's cached page counts away and measures it again.
+    let onRecalculate: () -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -30,6 +31,7 @@ struct ReaderSettingsSheet: View {
                 textSection
                 layoutSection
                 spacingSection
+                recalculateSection
                 ReaderDisplaySettings(settings: $settings)
             }
             .navigationTitle("Reading")
@@ -236,6 +238,28 @@ struct ReaderSettingsSheet: View {
             // `EPUBPreferencesEditor` marks every row in this section, plus Align and Line
             // Height above, as ineffective while `publisherStyles` is on.
             Text("Spacing, alignment and line height only apply when the publisher's styles are off. Changing any of them turns them off.")
+        }
+    }
+
+    // MARK: - Page numbers
+
+    /// Forces a fresh measurement of the whole book.
+    ///
+    /// There is otherwise no way out of two states that cannot correct themselves: a page count
+    /// left wrong by a measurement that gave up on some chapter, and a cached progress percentage
+    /// sitting behind the reader's real position. Both are cache entries under a fingerprint that
+    /// has not changed, so nothing recomputes them on its own.
+    private var recalculateSection: some View {
+        Section {
+            Button("Recalculate Page Numbers", action: onRecalculate)
+                .disabled(settings.layout == .scrolled)
+        } footer: {
+            // Scrolled layout has no pages to count: a resource is one continuous column, so the
+            // viewport covers all of it and every count is 1.
+            Text(settings.layout == .scrolled
+                ? "Not available while scrolling -- a continuous page has no page numbers to count."
+                : "Fixes a page count left wrong by an interrupted count, or a percentage stuck behind where you actually are."
+            )
         }
     }
 
@@ -497,7 +521,7 @@ private struct OptionRow<Option: Hashable>: View {
 #if DEBUG
 #Preview("Reader settings") {
     @Previewable @State var settings = ReaderSettings()
-    ReaderSettingsSheet(settings: $settings, isModified: false, onReset: {})
+    ReaderSettingsSheet(settings: $settings, isModified: false, onReset: {}, onRecalculate: {})
 }
 
 #Preview("Reader settings, custom theme") {
@@ -509,6 +533,6 @@ private struct OptionRow<Option: Hashable>: View {
         fontSize: 1.3,
         lineHeight: .relaxed
     )
-    ReaderSettingsSheet(settings: $settings, isModified: true, onReset: {})
+    ReaderSettingsSheet(settings: $settings, isModified: true, onReset: {}, onRecalculate: {})
 }
 #endif
