@@ -146,8 +146,15 @@ enum ScreenshotHarness {
         let bounds = CGRect(origin: .zero, size: size)
 
         let controller = UIHostingController(
+            // **No `.frame(width:height:)` here, deliberately.** Pinning the root to the device
+            // size is the same thing as telling it to ignore the safe area: the content fills the
+            // window edge to edge and `additionalSafeAreaInsets` below reaches it only as an
+            // environment value. A `NavigationStack` reads that and insets its own bar, which is
+            // why every sheet looked right -- but an ordinary `VStack` does not, so the reader's
+            // chrome was drawn under the Dynamic Island in every capture for five slices. The
+            // hosting controller sizes the root to its own safe area instead, exactly as a device
+            // does, and a subtree that really does want the full screen still says so itself.
             rootView: view
-                .frame(width: size.width, height: size.height)
                 // Belt and braces with the window's own style, so a view reading `colorScheme`
                 // from the environment and one reading the trait collection agree.
                 .environment(\.colorScheme, appearance.colorScheme)
@@ -218,6 +225,10 @@ enum ScreenshotHarness {
 
         let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: bounds)
         window.frame = bounds
+        // Shows through wherever the content does not reach -- the safe-area strips of a screen
+        // whose background stops at them. That is what a device shows there too, and leaving it
+        // unset renders those strips black, which looks like a layout fault rather than a notch.
+        window.backgroundColor = .systemBackground
         return window
     }
 
