@@ -309,8 +309,9 @@ The largest phase, taken in slices small enough that a CI failure names its own 
 | 3e | TOC panel with chapter titles, and the return-to-position bar | done | |
 | 3f | Reader settings sheet mapped onto `EPUBPreferences` | done | |
 | 3g-1 | The dynamic page count itself, driven by the navigator's viewport | done | |
-| 3g-2 | The sweeper and its cache | |
-| 3g-3 | The position footer, and the settings rows that arrange it | |
+| 3g-2 | The page-count cache and its layout fingerprint | done | |
+| 3g-3 | The sweeper: orchestration (a), hidden navigators (b) | done | |
+| 3g-4 | Wiring the sweep to the reader, the footer, and its settings rows | |
 
 **The reader opens a local file, never the server's manifest.** Settled by reading both sides:
 the bundled Go Readium server only serves an exploded web publication and has no endpoint for the
@@ -526,7 +527,30 @@ resource's page count as a side effect of reporting where in it the reader is, t
 read never has to be swept. That is the one resource a sweep would otherwise contend with the
 foreground navigator to measure.
 
-**42. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
+**43. The sweeper measures by rendering, and on iOS that needs no JavaScript.** Android's
+`PageCountSweeper` polls the live web view over `evaluateJavascript`, reading the page count out
+of the DOM and watching image and font load state to decide when a resource has stopped
+reflowing. It has to: `PaginationListener` fires once and cannot say whether the layout settled.
+Here the viewport reports the visible progression range on *every* relayout, so settling is
+watching the number stop changing -- no script, no DOM access, and no load-state heuristics to go
+stale against a toolkit upgrade. Three consecutive identical readings rather than two, because
+Readium debounces its progression notification by 300ms and then recomputes the location behind a
+100ms poll, so a single repeat can be two reads of one notification rather than evidence of
+anything.
+
+**44. The sweep's measurer is a protocol, and that is what makes the slice testable.** Rendering
+needs a window, a web view and a settled run loop, none of which this project can produce. With
+the measurement behind `ResourceMeasuring`, everything that has logic -- resuming from a
+checkpoint, slicing, progress, the fallback for a resource that will not settle -- is covered by
+twenty tests that need no simulator, and the untestable part is a thin adapter.
+
+**45. The final checkpoint is awaited inline, not detached.** The first attempt used
+`Task.detached`, on the belief that an `await` inside a cancelled task would not run. That is
+backwards: Swift's cancellation is cooperative, so awaiting a non-throwing async call in a
+cancelled task executes normally. Inline is both correct and better -- a caller that awaits the
+sweep knows the write landed, which a detached task cannot promise.
+
+**46. Byte progress is deferred to Phase 5, deliberately.** The async `download(for:)` hands back
 a finished file and nothing else; progress means a task delegate whose interaction with that
 convenience cannot be verified from Windows. The reader shows an indeterminate "Downloading…"
 state until Phase 5, which owns the per-book rings that actually need the number and can check it
