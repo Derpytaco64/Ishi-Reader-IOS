@@ -11,9 +11,7 @@ import Foundation
 /// in both toolkits and has no offline story; the Android build moved off it for exactly these
 /// reasons, and its comment says so. iOS starts where Android ended up.
 ///
-/// Phase 5 owns downloads as a *feature* -- the per-book progress rings, the "only downloaded"
-/// filter, delete-local, and an explicit download action. What is here is what the reader needs
-/// to open a book at all: fetch it if it is missing, find it if it is not.
+/// Phase 5 added the rest of it: byte progress, what is on disk, and the explicit delete.
 public actor BookDownloadRepository {
 
     /// A download that completed but did not arrive whole.
@@ -31,11 +29,13 @@ public actor BookDownloadRepository {
         }
     }
 
-    /// Where the files live. Exposed for the settings screen's storage section in Phase 5.
+    /// Where the files live. Shown by the settings screen's storage section.
     public nonisolated let directory: URL
 
     private let api: APIClient
     private var inFlight: [String: Task<URL, Error>] = [:]
+    private var active: [String: DownloadProgress] = [:]
+    private var observers: [UUID: AsyncStream<[DownloadProgress]>.Continuation] = [:]
 
     public init(api: APIClient, directory: URL? = nil) {
         self.api = api
@@ -102,7 +102,27 @@ public actor BookDownloadRepository {
     private func performDownload(manifestURL: String) async throws -> URL {
         try prepareDirectory()
 
-        let downloaded = try await api.download(IshiAPI.downloadBook(manifestURL: manifestURL))
+        // Published before the first byte arrives, so a ring appears the moment a download starts
+        // rather than whenever the server gets round to answering.
+        report(DownloadProgress(manifestURL: manifestURL, receivedBytes: 0, totalBytes: nil))
+        defer { finish(manifestURL) }
+
+        let downloaded = try await api.download(
+            IshiAPI.downloadBook(manifestURL: manifestURL),
+            onProgress: { [weak self] received, expected in
+                // Delegate queue, not the actor: hop, which is also why `report` ignores an
+                // update that moves backwards. These hops are ordered by nothing at all.
+                Task { [weak self] in
+                    await self?.report(
+                        DownloadProgress(
+                            manifestURL: manifestURL,
+                            receivedBytes: received,
+                            totalBytes: expected
+                        )
+                    )
+                }
+            }
+        )
         // Moved below if all is well; this covers every path that is not.
         defer { try? FileManager.default.removeItem(at: downloaded.url) }
 
@@ -127,8 +147,71 @@ public actor BookDownloadRepository {
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded.url, to: destination)
 
+        // A last, complete report. The delegate's callbacks depend on how the response arrived --
+        // one chunk or a hundred -- and a ring that stops at 97% because the final write landed
+        // in the same packet as the close reads as a download that failed.
+        report(
+            DownloadProgress(
+                manifestURL: manifestURL,
+                receivedBytes: received,
+                totalBytes: downloaded.expectedBytes ?? received
+            )
+        )
+
         Log.reader.info("downloaded a publication (\(received) bytes)")
         return destination
+    }
+
+    // MARK: - What is happening now
+
+    /// Every download in flight, in no particular order.
+    public func activeDownloads() -> [DownloadProgress] {
+        Array(active.values)
+    }
+
+    /// The same list, pushed on every change, for a ring to follow.
+    ///
+    /// A stream rather than an `@Observable`: this is an actor, a SwiftUI view cannot observe it,
+    /// and progress arrives on a `URLSession` queue rather than the main one. Android gets this
+    /// from a `MutableStateFlow` the UI collects, which is the same shape.
+    public func downloads() -> AsyncStream<[DownloadProgress]> {
+        let (stream, continuation) = AsyncStream<[DownloadProgress]>.makeStream(of: [DownloadProgress].self)
+        let id = UUID()
+        observers[id] = continuation
+        continuation.yield(activeDownloads())
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.stopWatching(id) }
+        }
+        return stream
+    }
+
+    private func stopWatching(_ id: UUID) {
+        observers[id] = nil
+    }
+
+    private func report(_ progress: DownloadProgress) {
+        // Progress hops onto this actor from a delegate queue, and nothing orders those hops --
+        // so one can arrive *after* the download it belongs to has finished. Without this guard
+        // that late hop re-adds the book to `active` with nothing left to remove it, and the ring
+        // spins for the rest of the session.
+        guard inFlight[progress.manifestURL] != nil else { return }
+        // Same reordering, one step milder: an update with fewer bytes than the one already
+        // published is an older one arriving late, and publishing it stutters the ring backwards.
+        if let current = active[progress.manifestURL], current.receivedBytes > progress.receivedBytes {
+            return
+        }
+        active[progress.manifestURL] = progress
+        publish()
+    }
+
+    private func finish(_ manifestURL: String) {
+        guard active.removeValue(forKey: manifestURL) != nil else { return }
+        publish()
+    }
+
+    private func publish() {
+        let snapshot = activeDownloads()
+        for continuation in observers.values { continuation.yield(snapshot) }
     }
 
     // MARK: - Removing it
@@ -141,6 +224,14 @@ public actor BookDownloadRepository {
 
     public func deleteAll() {
         for file in contents() { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// What the downloads are costing, for the settings screen to show before it offers to delete
+    /// them. One directory listing, not one `stat` per book.
+    public func storageUsed() -> StorageUsage {
+        let files = contents()
+        let bytes = files.reduce(Int64(0)) { total, file in total + (Self.size(of: file) ?? 0) }
+        return StorageUsage(fileCount: files.count, bytes: bytes)
     }
 
     // MARK: - Filesystem
@@ -196,5 +287,59 @@ public actor BookDownloadRepository {
         case "application/vnd.comicbook+zip": return "cbz"
         default: return "epub"
         }
+    }
+}
+
+// MARK: - What a ring needs
+
+/// One download in flight.
+///
+/// Keyed by manifest URL rather than by the hashed filename Android uses: every screen that would
+/// draw a ring already has the book, and matching a cover to its download should not require
+/// hashing anything.
+public struct DownloadProgress: Sendable, Equatable, Identifiable {
+
+    public let manifestURL: String
+    public let receivedBytes: Int64
+    /// Nil when the server sent no `Content-Length` -- a chunked response, or a proxy that
+    /// re-encodes. The ring draws indeterminate rather than guessing.
+    public let totalBytes: Int64?
+
+    public var id: String { manifestURL }
+
+    public init(manifestURL: String, receivedBytes: Int64, totalBytes: Int64?) {
+        self.manifestURL = manifestURL
+        self.receivedBytes = receivedBytes
+        self.totalBytes = totalBytes
+    }
+
+    /// 0...1, or nil when there is no total to divide by.
+    ///
+    /// Clamped at 1: a gzipped response decompresses to more bytes than its `Content-Length`
+    /// announced -- the same divergence `performDownload` refuses to treat as a truncation -- and
+    /// an arc drawn past full wraps around and reads as a download starting over.
+    public var fraction: Double? {
+        guard let totalBytes, totalBytes > 0 else { return nil }
+        return min(1, Double(receivedBytes) / Double(totalBytes))
+    }
+}
+
+/// What the downloaded books take up on disk.
+public struct StorageUsage: Sendable, Equatable {
+
+    public let fileCount: Int
+    public let bytes: Int64
+
+    public init(fileCount: Int, bytes: Int64) {
+        self.fileCount = fileCount
+        self.bytes = bytes
+    }
+
+    public var isEmpty: Bool { fileCount == 0 }
+
+    /// "1.4 GB", in the units the phone's own Settings app uses, so the two agree about the same
+    /// files.
+    public var formatted: String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

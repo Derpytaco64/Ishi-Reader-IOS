@@ -843,11 +843,11 @@ notes is a record of writing them.
 
 | Slice | What it covers | State |
 |---|---|---|
-| 5a | One drain over every outbox there is, and the state a UI can watch | pending |
-| 5b | When it runs: foreground, sign-in, and a `BGTaskScheduler` bonus | pending |
-| 5c | Downloads as a feature: byte progress, an explicit action, delete-local | pending |
-| 5d | Offline: the flag, dimmed covers, and the downloaded-only filter | pending |
-| 5e | Settings' downloaded-files section | pending |
+| 5a | One drain over every outbox there is, and the state a UI can watch | done |
+| 5b | When it runs: foreground, sign-in, network restore, and a background bonus | done |
+| 5c | Downloads that report their bytes, and what is on disk | pending |
+| 5d | Offline: the flag, dimmed covers, the downloaded-only filter, the rings | pending |
+| 5e | Settings' downloaded-files section, and an explicit delete | pending |
 | 5f | Seeding a downloaded book's caches before it is opened | pending |
 | 5g | Migrate Book Data | pending |
 

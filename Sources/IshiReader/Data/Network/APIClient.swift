@@ -109,14 +109,24 @@ public actor APIClient {
     /// The returned file lives in a temporary location and must be moved before this function is
     /// called again.
     ///
-    /// No byte progress: the async `download(for:)` hands back a finished file and nothing else,
-    /// and reporting progress means a task delegate whose interaction with that convenience is
-    /// not something this project can verify without a device. Phase 5 owns download progress --
-    /// the per-book rings need it, and it can be built and checked alongside them.
-    public func download(_ endpoint: Endpoint) async throws -> DownloadedFile {
+    /// `onProgress` is optional, and a caller that passes nothing gets exactly the call this had
+    /// in Phase 3 -- no delegate is created at all.
+    /// Reports bytes as they arrive. Called on a `URLSession` delegate queue, not here.
+    public typealias ProgressHandler = @Sendable (_ received: Int64, _ expected: Int64?) -> Void
+
+    public func download(
+        _ endpoint: Endpoint,
+        onProgress: ProgressHandler? = nil
+    ) async throws -> DownloadedFile {
         let request = try urlRequest(for: endpoint)
+        // A *per-task* delegate, which is what makes byte progress possible without giving the
+        // whole session one: a session-wide delegate replaces the async convenience entirely and
+        // every other call here would have to be rewritten around callbacks. Phase 3 deferred
+        // progress for exactly that reason (finding 46); `download(for:delegate:)` is the seam
+        // that made it a small change rather than a rewrite of the client.
+        let delegate = onProgress.map(DownloadProgressDelegate.init)
         do {
-            let (fileURL, response) = try await session.download(for: request)
+            let (fileURL, response) = try await session.download(for: request, delegate: delegate)
             do {
                 try check(response, body: nil, endpoint: endpoint)
             } catch {
@@ -178,5 +188,44 @@ public actor APIClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         return request
+    }
+}
+
+// MARK: - Download progress
+
+/// Turns `URLSession`'s delegate callback into the one number a progress ring needs.
+///
+/// A per-task delegate, handed to a single `download(for:delegate:)` call and released with it,
+/// so the session itself stays delegate-free and every other request keeps using the plain async
+/// API.
+private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate {
+
+    private let onProgress: APIClient.ProgressHandler
+
+    init(onProgress: @escaping APIClient.ProgressHandler) {
+        self.onProgress = onProgress
+    }
+
+    /// Required by the protocol and deliberately empty: with `download(for:delegate:)` the
+    /// session hands the finished file back through the `await`, and anything moved out from
+    /// under it here would be moving a file the caller is about to be given.
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {}
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        // `NSURLSessionTransferSizeUnknown` (-1) whenever the server sent no `Content-Length`,
+        // which a chunked response does not. A ring with no total draws as indeterminate rather
+        // than as a bar that is somehow -1 long.
+        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
+        onProgress(totalBytesWritten, expected)
     }
 }

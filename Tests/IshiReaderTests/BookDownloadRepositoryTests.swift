@@ -282,4 +282,69 @@ final class BookDownloadRepositoryTests: XCTestCase {
         XCTAssertFalse(isDownloaded)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
+
+    // MARK: - Progress
+
+    /// How many delegate callbacks a transfer produces depends on how the response arrived, and
+    /// under a `URLProtocol` stub it is one. So what is asserted is the shape a ring depends on:
+    /// something is published before the bytes arrive, the last word is a complete one, and the
+    /// download stops being listed when it is done.
+    func testADownloadIsAnnouncedStartedAndFinished() async throws {
+        serve(epub, filename: "minimal.epub")
+        let stream = await downloads.downloads()
+
+        _ = try await downloads.ensureDownloaded(manifestURL: manifestURL)
+
+        var snapshots: [[DownloadProgress]] = []
+        for await snapshot in stream {
+            snapshots.append(snapshot)
+            if snapshot.isEmpty && snapshots.count > 1 { break }
+        }
+
+        XCTAssertEqual(snapshots.first, [], "nothing was downloading when the watch began")
+        XCTAssertEqual(snapshots.last, [], "and nothing is downloading now that it has finished")
+        let reported = snapshots.compactMap { $0.first }
+        XCTAssertFalse(reported.isEmpty, "a download that is never announced cannot be drawn")
+        XCTAssertEqual(reported.map(\.manifestURL), Array(repeating: manifestURL, count: reported.count))
+        XCTAssertEqual(reported.last?.receivedBytes, Int64(epub.count))
+        XCTAssertEqual(reported.last?.fraction, 1)
+    }
+
+    func testNothingIsLeftListedWhenADownloadFails() async {
+        serve(Data(), status: 500)
+
+        _ = try? await downloads.download(manifestURL: manifestURL)
+
+        let active = await downloads.activeDownloads()
+        XCTAssertEqual(active, [])
+    }
+
+    func testAFractionNeedsATotalToDivideBy() {
+        let unknown = DownloadProgress(manifestURL: "a", receivedBytes: 4_096, totalBytes: nil)
+        XCTAssertNil(unknown.fraction, "a chunked response has no length, and a ring must not invent one")
+    }
+
+    /// A gzipping proxy makes the file legitimately larger than its announced length -- the same
+    /// divergence `performDownload` refuses to call a truncation.
+    func testAFractionIsClampedAtFull() {
+        let overshoot = DownloadProgress(manifestURL: "a", receivedBytes: 120, totalBytes: 100)
+        XCTAssertEqual(overshoot.fraction, 1)
+    }
+
+    // MARK: - Storage
+
+    func testStorageUsageCountsTheFilesThatAreActuallyThere() async throws {
+        serve(epub, filename: "minimal.epub")
+        let empty = await downloads.storageUsed()
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertEqual(empty.bytes, 0)
+
+        _ = try await downloads.ensureDownloaded(manifestURL: manifestURL)
+        _ = try await downloads.ensureDownloaded(manifestURL: otherManifestURL)
+
+        let used = await downloads.storageUsed()
+        XCTAssertEqual(used.fileCount, 2)
+        XCTAssertEqual(used.bytes, Int64(epub.count) * 2)
+        XCTAssertFalse(used.formatted.isEmpty)
+    }
 }
