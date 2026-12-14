@@ -50,6 +50,13 @@ public enum IshiTheme {
 
     public static let error = Color(light: 0xB3261E, dark: 0xF2B8B5)
 
+    /// What goes *on* `error` when it is used as a fill rather than as text.
+    ///
+    /// The error colour inverts between schemes -- a deep red on light, a pale pink on dark --
+    /// so a label fixed at white is crisp in one scheme and nearly invisible in the other, which
+    /// is what the first capture of the Overwrite button showed.
+    public static let onError = Color(light: 0xFFFFFF, dark: 0x601410)
+
     // MARK: - Accent-derived
 
     /// Avatar and cover placeholders -- a tinted fill that reads as "something belongs here".

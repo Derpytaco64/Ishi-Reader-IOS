@@ -217,7 +217,7 @@ struct MigrateBookDataContent: View {
                         .padding(.vertical, 12)
                 }
                 .background(IshiTheme.error, in: RoundedRectangle(cornerRadius: 12))
-                .foregroundStyle(.white)
+                .foregroundStyle(IshiTheme.onError)
             }
             .disabled(model.isSubmitting)
 
