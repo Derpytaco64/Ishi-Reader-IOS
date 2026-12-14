@@ -29,7 +29,7 @@ final class MigrateScreenshots: XCTestCase {
     ) throws {
         let settings = AppSettings()
         try ScreenshotHarness.capture(
-            MigrateBookDataSheet(model: model)
+            MigrateBookDataContent(model: model)
                 .appSettings(settings)
                 .ishiTheme(mode: settings.theme, accentColor: settings.accentColor),
             named: name,

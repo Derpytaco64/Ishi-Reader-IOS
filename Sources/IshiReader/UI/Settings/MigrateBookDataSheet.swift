@@ -10,7 +10,32 @@ import SwiftUI
 /// store the model.
 struct MigrateBookDataSheet: View {
 
+    let model: MigrateBookDataViewModel
+
+    var body: some View {
+        MigrateBookDataContent(model: model)
+            // Every opening starts over. Resuming a half-finished choice is how the wrong book
+            // gets overwritten, and this is the only screen where that is irreversible.
+            .task {
+            guard autoStart else { return }
+            await model.start()
+        }
+    }
+}
+
+/// The rendering, with no loading of its own -- the same split `SettingsList` uses, and for a
+/// sharper reason than it had. The harness hosts a view in a real `UIWindow`, so `.task` *does*
+/// run, and the picture is taken while it is still running: every capture of this flow came back
+/// as the spinner it shows for the first instant.
+struct MigrateBookDataContent: View {
+
     @Bindable var model: MigrateBookDataViewModel
+
+    /// False only for the screenshot harness, which hosts the sheet in a real window and spins
+    /// the run loop -- so `.task` does fire there, and a pre-seeded model would be reset to an
+    /// empty flow and photographed as a spinner. Which is exactly what the first capture of this
+    /// screen was, seven times over.
+    var autoStart = true
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appSettings) private var settings
@@ -28,7 +53,6 @@ struct MigrateBookDataSheet: View {
                     }
                 }
         }
-        .task { await model.start() }
     }
 
     @ViewBuilder

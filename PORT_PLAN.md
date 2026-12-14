@@ -848,8 +848,8 @@ notes is a record of writing them.
 | 5c | Downloads that report their bytes, and what is on disk | done |
 | 5d | Offline: the flag, dimmed covers, the downloaded-only filter, the rings | done |
 | 5e | Settings' downloaded-files section, and an explicit delete | done |
-| 5f | Seeding a downloaded book's caches before it is opened | pending |
-| 5g | Migrate Book Data | pending |
+| 5f | Seeding a downloaded book's caches before it is opened | done |
+| 5g | Migrate Book Data | done |
 
 **Most of the hard half already exists, written during Phases 1-4 against this phase.** Every
 outbox table is in the v1 schema, `PositionRepository` has `flushPending`/`hasPendingPositions`,
@@ -903,6 +903,15 @@ screen rather than a scrolled page -- so capturing it through `SettingsList` pro
 everything except the thing being reviewed. Same fault as Phase 4's detail section, and the same
 fix the settings sheet itself already uses: `DownloadsSection` is its own view, and the screenshot
 renders it alone.
+
+**73. The harness runs `.task` now, and a screen that loads in one renders as its spinner.**
+Finding 5 recorded that `ImageRenderer` runs neither `onAppear` nor `.task`. That is still true of
+`ImageRenderer` and no longer true of this project: Phase 2 moved the harness onto a real
+`UIWindow` with a `UIHostingController`, which has a view lifecycle, so `.task` starts -- and the
+picture is taken immediately, while it is still running. Every capture of the migration flow came
+back as the spinner it shows for its first instant. The fix is the split `SettingsList` already
+uses and now has a sharper reason for: a presentational inner view with no loading of its own, and
+the loading on the wrapper.
 
 ## What the server source settles (read from Ishi-Read, not inferred)
 
