@@ -27,6 +27,10 @@ public struct LibraryScreen: View {
 /// `ImageRenderer` does not run `.task`.
 struct LibraryContent: View {
 
+    /// Whether each book is on this device, and whether that matters right now. From the
+    /// environment, because the answer is one directory listing shared by every grid.
+    @Environment(\.bookAvailability) private var availability
+
     @Bindable var model: LibraryViewModel
     let coverSize: CoverSize
     let onSelect: (Book) -> Void
@@ -130,13 +134,14 @@ struct LibraryContent: View {
                     columns: [GridItem(.adaptive(minimum: coverSize.minWidth), spacing: 12)],
                     spacing: 12
                 ) {
-                    ForEach(model.visibleBooks) { book in
+                    ForEach(availability.filtered(model.visibleBooks)) { book in
                         Button {
                             onSelect(book)
                         } label: {
                             BookCoverCard(
                                 book: book,
                                 coverURL: model.coverURL(for: book),
+                                isDimmed: availability.isDimmed(book),
                                 uniformCoverSlot: model.usesUniformCoverSlot
                             )
                         }

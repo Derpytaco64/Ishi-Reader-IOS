@@ -64,6 +64,12 @@ public struct MainTabsScreen: View {
     @State private var avatarURL: URL?
     @State private var serverURL: String?
 
+    /// What every grid asks about a book before drawing it. One object for the whole shell: four
+    /// screens draw covers and the answer is one directory listing.
+    @State private var availability: BookAvailability
+    @State private var activeDownloads: [DownloadProgress] = []
+    @State private var isSyncing = false
+
     /// `enteredOffline` is deliberately not a parameter. Whether the library on screen came
     /// from the cache is something each repository fetch discovers for itself and reports as
     /// `isStale`, which is more accurate than the login screen's guess and is already what every
@@ -96,6 +102,12 @@ public struct MainTabsScreen: View {
         self._settingsModel = State(
             initialValue: SettingsViewModel(libraryPrefs: environment.libraryPrefs)
         )
+        self._availability = State(
+            initialValue: BookAvailability(
+                downloads: environment.downloads,
+                preferences: environment.preferences
+            )
+        )
     }
 
     private var settings: AppSettings { settingsModel.settings }
@@ -111,6 +123,8 @@ public struct MainTabsScreen: View {
                     environment: environment,
                     user: user,
                     avatarURL: avatarURL,
+                    activeDownloads: activeDownloads,
+                    isSyncing: isSyncing,
                     path: path(for: tab),
                     onOpenSettings: { isShowingSettings = true },
                     onOpenSeries: { book in
@@ -129,6 +143,7 @@ public struct MainTabsScreen: View {
             }
         }
         .appSettings(settings)
+        .bookAvailability(availability)
         .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
         .sheet(isPresented: $isShowingSettings) {
             SettingsSheet(
@@ -136,9 +151,11 @@ public struct MainTabsScreen: View {
                 user: user,
                 avatarURL: avatarURL,
                 serverURL: serverURL,
+                downloads: environment.downloads,
                 onSignOut: onSignOut
             )
             .appSettings(settings)
+            .bookAvailability(availability)
             .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
         }
         .fullScreenCover(item: $readingBook) { book in
@@ -157,6 +174,31 @@ public struct MainTabsScreen: View {
             .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
         }
         .task { await start() }
+        // One watcher each, for the life of the shell. Both are actors publishing through an
+        // `AsyncStream` rather than observable objects, because both are written to from off the
+        // main actor -- a `URLSession` delegate queue and a background task respectively.
+        .task {
+            for await downloads in await environment.downloads.downloads() {
+                activeDownloads = downloads
+                // A download that has just finished is a book that is now available offline.
+                if downloads.isEmpty { await refreshAvailability() }
+            }
+        }
+        .task {
+            for await syncing in await environment.sync.activity() {
+                isSyncing = syncing
+            }
+        }
+        .onChange(of: libraryModel.allBooks) { _, books in
+            Task { await availability.refresh(for: books) }
+        }
+        .onChange(of: libraryModel.isStale) { _, isStale in
+            availability.isOffline = isStale
+        }
+    }
+
+    private func refreshAvailability() async {
+        await availability.refresh(for: libraryModel.allBooks)
     }
 
     @ViewBuilder
@@ -212,6 +254,8 @@ private struct TabStack<Content: View>: View {
     let environment: AppEnvironment
     let user: PublicUser?
     let avatarURL: URL?
+    let activeDownloads: [DownloadProgress]
+    let isSyncing: Bool
     @Binding var path: [Book]
     let onOpenSettings: () -> Void
     let onOpenSeries: (Book) -> Void
@@ -224,7 +268,13 @@ private struct TabStack<Content: View>: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: onOpenSettings) {
-                            AvatarCircle(name: user?.displayName ?? "?", url: avatarURL, diameter: 28)
+                            ActivityRings(downloads: activeDownloads, isSyncing: isSyncing) {
+                                AvatarCircle(
+                                    name: user?.displayName ?? "?",
+                                    url: avatarURL,
+                                    diameter: 28
+                                )
+                            }
                         }
                         .accessibilityLabel("Settings")
                     }

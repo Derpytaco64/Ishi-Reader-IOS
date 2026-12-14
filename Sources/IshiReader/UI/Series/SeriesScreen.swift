@@ -51,6 +51,10 @@ private enum Fan {
 /// The rendering, with no loading of its own, so the screenshot harness can capture each state.
 struct SeriesContent: View {
 
+    /// Whether each book is on this device, and whether that matters right now. From the
+    /// environment, because the answer is one directory listing shared by every grid.
+    @Environment(\.bookAvailability) private var availability
+
     @Bindable var model: SeriesViewModel
     let coverSize: CoverSize
     let onSelect: (Book) -> Void
@@ -145,7 +149,10 @@ struct SeriesContent: View {
                 columns: [GridItem(.adaptive(minimum: Fan.columnWidth), spacing: 8)],
                 spacing: 16
             ) {
-                ForEach(model.slots) { slot in
+                // A series with *any* volume downloaded stays: its own grid then filters down to
+                // those volumes, so a part-downloaded series is still reachable. Only one with
+                // nothing on the device disappears.
+                ForEach(model.slots.filter { availability.keepsAny($0.books) }) { slot in
                     Button { model.select(slot.key) } label: {
                         SeriesFanCard(
                             slot: slot,
@@ -168,11 +175,12 @@ struct SeriesContent: View {
                 columns: [GridItem(.adaptive(minimum: coverSize.minWidth), spacing: 12)],
                 spacing: 12
             ) {
-                ForEach(model.selectedBooks) { book in
+                ForEach(availability.filtered(model.selectedBooks)) { book in
                     Button { onSelect(book) } label: {
                         BookCoverCard(
                             book: book,
                             coverURL: model.coverURL(for: book),
+                            isDimmed: availability.isDimmed(book),
                             uniformCoverSlot: model.usesUniformCoverSlot
                         )
                     }

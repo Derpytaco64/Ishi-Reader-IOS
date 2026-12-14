@@ -15,6 +15,8 @@ final class SettingsScreenshots: XCTestCase {
         named name: String,
         user: PublicUser? = LoginViewModel.previewUsers.first,
         serverURL: String? = "https://ishi.example.test",
+        storage: StorageUsage? = nil,
+        availability: BookAvailability = BookAvailability(downloaded: []),
         devices: [ScreenshotHarness.Device] = [.phone]
     ) throws {
         try ScreenshotHarness.capture(
@@ -24,11 +26,13 @@ final class SettingsScreenshots: XCTestCase {
                     user: user,
                     avatarURL: nil,
                     serverURL: serverURL,
+                    storageOverride: storage,
                     onSignOut: {}
                 )
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .appSettings(settings)
+                .bookAvailability(availability)
                 .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
             },
             named: name,
@@ -106,5 +110,23 @@ final class SettingsScreenshots: XCTestCase {
     /// usable rather than showing a blank row where the account is.
     func testNoUserResolved() throws {
         try capture(AppSettings(), named: "Settings-8-No-User", user: nil, serverURL: nil)
+    }
+
+    /// The downloads section with books on the device: the switch, what they cost, and a
+    /// destructive action that has to read as destructive without shouting.
+    func testTheDownloadsSectionWithBooksOnTheDevice() throws {
+        try capture(
+            AppSettings(),
+            named: "Settings-9-Downloads",
+            storage: StorageUsage(fileCount: 12, bytes: 1_480_000_000),
+            availability: BookAvailability(downloaded: [], showDownloadedOnly: true),
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// And with none, which is every install until the first book is opened. The row still says
+    /// something rather than leaving the section looking broken.
+    func testTheDownloadsSectionWithNothingDownloaded() throws {
+        try capture(AppSettings(), named: "Settings-10-No-Downloads")
     }
 }

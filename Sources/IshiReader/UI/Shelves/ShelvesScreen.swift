@@ -26,6 +26,10 @@ public struct ShelvesScreen: View {
 /// The rendering, with no loading of its own, so the screenshot harness can capture each state.
 struct ShelvesContent: View {
 
+    /// Whether each book is on this device, and whether that matters right now. From the
+    /// environment, because the answer is one directory listing shared by every grid.
+    @Environment(\.bookAvailability) private var availability
+
     @Bindable var model: ShelvesViewModel
     let coverSize: CoverSize
     let onSelect: (Book) -> Void
@@ -198,7 +202,7 @@ struct ShelvesContent: View {
                     columns: [GridItem(.adaptive(minimum: coverSize.minWidth), spacing: 12)],
                     spacing: 12
                 ) {
-                    ForEach(books) { book in
+                    ForEach(availability.filtered(books)) { book in
                         Button {
                             if model.isManagingBooks {
                                 Task { await model.toggleBookInSelectedShelf(book) }
@@ -209,6 +213,7 @@ struct ShelvesContent: View {
                             BookCoverCard(
                                 book: book,
                                 coverURL: model.coverURL(for: book),
+                                isDimmed: availability.isDimmed(book),
                                 isSelected: model.isManagingBooks
                                     && model.selectedShelfID.map { model.isInShelf(book, shelfID: $0) } == true
                             )

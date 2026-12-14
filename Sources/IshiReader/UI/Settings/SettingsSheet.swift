@@ -17,6 +17,7 @@ public struct SettingsSheet: View {
     private let user: PublicUser?
     private let avatarURL: URL?
     private let serverURL: String?
+    private let downloads: BookDownloadRepository?
     private let onSignOut: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -26,12 +27,14 @@ public struct SettingsSheet: View {
         user: PublicUser?,
         avatarURL: URL? = nil,
         serverURL: String? = nil,
+        downloads: BookDownloadRepository? = nil,
         onSignOut: @escaping () -> Void
     ) {
         self.model = model
         self.user = user
         self.avatarURL = avatarURL
         self.serverURL = serverURL
+        self.downloads = downloads
         self.onSignOut = onSignOut
     }
 
@@ -42,6 +45,7 @@ public struct SettingsSheet: View {
                 user: user,
                 avatarURL: avatarURL,
                 serverURL: serverURL,
+                downloads: downloads,
                 onSignOut: onSignOut
             )
             .navigationTitle("Settings")
@@ -62,9 +66,19 @@ struct SettingsList: View {
     let user: PublicUser?
     let avatarURL: URL?
     let serverURL: String?
+    /// Nil in previews and the screenshot harness, which have no files to report on.
+    var downloads: BookDownloadRepository?
+    /// What the harness shows instead. `ImageRenderer` never runs `.task`, so a rendered sheet
+    /// would otherwise always say "no downloaded books" and the section's real state would be the
+    /// one thing in this app no screenshot could ever show.
+    var storageOverride: StorageUsage?
     let onSignOut: () -> Void
 
+    @Environment(\.bookAvailability) private var availability
+
     @State private var isConfirmingSignOut = false
+    @State private var isConfirmingDeleteAll = false
+    @State private var storage: StorageUsage?
 
     private var settings: AppSettings { model.settings }
 
@@ -75,8 +89,10 @@ struct SettingsList: View {
             accent
             covers
             homeShelves
+            downloadedFiles
             about
         }
+        .task { await refreshStorage() }
         .confirmationDialog(
             "Sign out?",
             isPresented: $isConfirmingSignOut,
@@ -87,6 +103,61 @@ struct SettingsList: View {
         } message: {
             Text("Your reading positions stay on the server. You'll need the server address and your password to sign back in.")
         }
+        .confirmationDialog(
+            "Delete all downloaded books?",
+            isPresented: $isConfirmingDeleteAll,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                Task {
+                    await downloads?.deleteAll()
+                    await refreshStorage()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The files are downloaded again the next time you open each book. Nothing you have read, highlighted or noted is affected.")
+        }
+    }
+
+    // MARK: - Downloaded files
+
+    /// Both halves of what is per *device* rather than per account: which books are on this one,
+    /// and what they cost. Android keeps the same two together at the bottom of its drawer.
+    @ViewBuilder
+    private var downloadedFiles: some View {
+        Section {
+            Toggle(
+                "Only downloaded books",
+                isOn: Binding(
+                    get: { availability.showDownloadedOnly },
+                    set: { availability.showDownloadedOnly = $0 }
+                )
+            )
+            .toggleStyle(.switch)
+
+            if let storage = storage ?? storageOverride, !storage.isEmpty {
+                LabeledContent("On this device", value: storageSummary(storage))
+                Button("Delete All Downloaded Files", role: .destructive) {
+                    isConfirmingDeleteAll = true
+                }
+            } else {
+                LabeledContent("On this device", value: "No downloaded books")
+            }
+        } header: {
+            Text("Downloads")
+        } footer: {
+            Text("For this device only \u{2014} which books are downloaded differs from one device to the next.")
+        }
+    }
+
+    private func storageSummary(_ storage: StorageUsage) -> String {
+        let books = storage.fileCount == 1 ? "1 book" : "\(storage.fileCount) books"
+        return "\(books) \u{00B7} \(storage.formatted)"
+    }
+
+    private func refreshStorage() async {
+        storage = await downloads?.storageUsed()
     }
 
     // MARK: - Account

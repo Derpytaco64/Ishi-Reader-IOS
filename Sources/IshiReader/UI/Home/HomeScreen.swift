@@ -23,6 +23,10 @@ public struct HomeScreen: View {
 /// `ImageRenderer` does not run `.task`.
 struct HomeContent: View {
 
+    /// Whether each book is on this device, and whether that matters right now. From the
+    /// environment, because the answer is one directory listing shared by every grid.
+    @Environment(\.bookAvailability) private var availability
+
     let model: HomeViewModel
     let settings: AppSettings
     let onSelect: (Book) -> Void
@@ -166,6 +170,8 @@ private struct ShelfTitle: View {
 /// centres the target where there is room and clamps at the ends on its own, which is the
 /// behaviour the Android version had to arrange by hand.
 private struct ShelfCarousel: View {
+
+    @Environment(\.bookAvailability) private var availability
     let title: String
     let books: [Book]
     let itemWidth: CGFloat
@@ -179,10 +185,14 @@ private struct ShelfCarousel: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(books) { book in
+                        ForEach(availability.filtered(books)) { book in
                             Button { onSelect(book) } label: {
-                                BookCoverCard(book: book, coverURL: covers[book.url])
-                                    .frame(width: itemWidth)
+                                BookCoverCard(
+                                    book: book,
+                                    coverURL: covers[book.url],
+                                    isDimmed: availability.isDimmed(book)
+                                )
+                                .frame(width: itemWidth)
                             }
                             .buttonStyle(.plain)
                             .id(book.url)
@@ -208,6 +218,9 @@ private struct ShelfCarousel: View {
 /// Continue Reading's own carousel: each card carries a progress bar and a Remove action, which a
 /// plain cover card has nowhere to put.
 private struct ContinueReadingCarousel: View {
+
+    @Environment(\.bookAvailability) private var availability
+
     let items: [ContinueReadingItem]
     let itemWidth: CGFloat
     let accent: Color
@@ -220,11 +233,12 @@ private struct ContinueReadingCarousel: View {
             ShelfTitle(text: HomeShelfID.continueReading.displayName)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(items) { item in
+                    ForEach(items.filter { availability.keepsAny([$0.book]) }) { item in
                         ContinueReadingCard(
                             item: item,
                             accent: accent,
                             coverURL: covers[item.book.url],
+                            isDimmed: availability.isDimmed(item.book),
                             onSelect: { onSelect(item.book) },
                             onDismiss: { onDismiss(item.book) }
                         )
@@ -241,6 +255,7 @@ private struct ContinueReadingCard: View {
     let item: ContinueReadingItem
     let accent: Color
     let coverURL: URL?
+    let isDimmed: Bool
     let onSelect: () -> Void
     let onDismiss: () -> Void
 
@@ -249,7 +264,12 @@ private struct ContinueReadingCard: View {
             Button(action: onSelect) {
                 // The border is suppressed because this card already states progress, more
                 // legibly, in the bar below.
-                BookCoverCard(book: item.book, coverURL: coverURL, showProgressBorder: false)
+                BookCoverCard(
+                    book: item.book,
+                    coverURL: coverURL,
+                    isDimmed: isDimmed,
+                    showProgressBorder: false
+                )
             }
             .buttonStyle(.plain)
 
@@ -283,6 +303,8 @@ private struct ContinueReadingCard: View {
 /// nesting a second vertically-scrolling container needs a bounded height that is not naturally
 /// available here, and an adaptive grid would leave uneven trailing gaps.
 private struct ShelfGrid: View {
+
+    @Environment(\.bookAvailability) private var availability
     let title: String
     let books: [Book]
     let columns: Int
@@ -290,7 +312,10 @@ private struct ShelfGrid: View {
     let onSelect: (Book) -> Void
 
     private var rows: [[Book]] {
-        stride(from: 0, to: books.count, by: max(1, columns)).map { start in
+        // Filtered before the rows are cut, not after: chunking first and filtering each row
+        // would leave gaps where the hidden books were.
+        let books = availability.filtered(self.books)
+        return stride(from: 0, to: books.count, by: max(1, columns)).map { start in
             Array(books[start..<min(start + max(1, columns), books.count)])
         }
     }
@@ -303,7 +328,11 @@ private struct ShelfGrid: View {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(row) { book in
                             Button { onSelect(book) } label: {
-                                BookCoverCard(book: book, coverURL: covers[book.url])
+                                BookCoverCard(
+                                    book: book,
+                                    coverURL: covers[book.url],
+                                    isDimmed: availability.isDimmed(book)
+                                )
                             }
                             .buttonStyle(.plain)
                             .frame(maxWidth: .infinity)
