@@ -187,9 +187,25 @@ struct MigrateBookDataContent: View {
     @ViewBuilder
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // Shown as two rows rather than named in a sentence. Android writes
+            // "overwrite <destination>'s data with <source>'s", which says nothing at all when
+            // both are called "Dubliners" -- and two entries with the same title is the only
+            // reason anyone opens this screen. The rows carry the date each was added, which is
+            // what actually tells them apart.
             if let source = model.source, let destination = model.destination {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("From").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
+                    BookRow(book: source)
+                    Image(systemName: "arrow.down")
+                        .font(.caption)
+                        .foregroundStyle(IshiTheme.onSurfaceVariant)
+                        .padding(.leading, 14)
+                    Text("To").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
+                    BookRow(book: destination)
+                }
+
                 Text(
-                    "This will overwrite \u{201C}\(destination.title)\u{201D}'s progress, reading time, completed reads and annotations with the data from \u{201C}\(source.title)\u{201D}. This can't be undone."
+                    "Everything the second book has -- progress, reading time, completed reads and annotations -- is replaced by the first book's. This can't be undone."
                 )
                 .font(.subheadline)
                 .foregroundStyle(IshiTheme.error)
@@ -281,7 +297,22 @@ private struct BookRow: View {
                         .foregroundStyle(IshiTheme.onSurfaceVariant)
                         .lineLimit(1)
                 }
+                // The line that makes the choice possible. Both entries are the same book with
+                // the same author -- the newer one is the one the metadata edit produced.
+                if let added = book.addedAt {
+                    Text("Added \(Self.added.string(from: Millis.date(Int64(added))))")
+                        .font(.caption2)
+                        .foregroundStyle(IshiTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                }
             }
         }
     }
+
+    private static let added: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
 }

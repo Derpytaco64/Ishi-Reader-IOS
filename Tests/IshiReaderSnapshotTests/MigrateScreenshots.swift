@@ -10,9 +10,23 @@ import SwiftUI
 @MainActor
 final class MigrateScreenshots: XCTestCase {
 
+    /// The two entries that bring anyone here: one book, edited, now listed twice. Same title,
+    /// same author, different dates -- which is the only thing that tells them apart.
     private let books = [
-        Book(title: "Dubliners", author: "James Joyce", cover: "", url: "/read/manifest/old"),
-        Book(title: "Dubliners", author: "James Joyce", cover: "", url: "/read/manifest/new"),
+        Book(
+            title: "Dubliners",
+            author: "James Joyce",
+            cover: "",
+            url: "/read/manifest/old",
+            addedAt: 1_733_000_000_000
+        ),
+        Book(
+            title: "Dubliners",
+            author: "James Joyce",
+            cover: "",
+            url: "/read/manifest/new",
+            addedAt: 1_765_300_000_000
+        ),
         Book(
             title: "A Title Long Enough To Need Two Lines On A Narrow Phone",
             author: "Sample Author 12",

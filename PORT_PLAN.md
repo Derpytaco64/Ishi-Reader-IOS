@@ -913,6 +913,14 @@ back as the spinner it shows for its first instant. The fix is the split `Settin
 uses and now has a sharper reason for: a presentational inner view with no loading of its own, and
 the loading on the wrapper.
 
+**74. A confirmation that names both books says nothing when both books have the same name.**
+Android's reads "overwrite <destination>'s data with <source>'s", which is clear in the abstract
+and useless in the only situation that brings anyone to this screen: a metadata edit has listed
+one book twice, so both names are the same word. The confirmation shows the two as rows now, each
+carrying the date it was added -- the one thing that actually distinguishes them -- and the
+sentence stopped trying to identify them by title. The picker rows carry it too, for the same
+reason one step earlier.
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android
