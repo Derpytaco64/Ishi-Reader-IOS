@@ -17,8 +17,12 @@ final class LibraryMetadataPrefetcherTests: XCTestCase {
     private var annotations: AnnotationsRepository!
     private var prefetcher: LibraryMetadataPrefetcher!
 
+    /// The library's own key for a book is its `url`; the *manifest* URL -- what every userdata
+    /// route and the download repository are keyed by -- is the decoded tail of it. Mixing the
+    /// two up is how a downloaded book looks undownloaded to everything that asks.
     private let downloadedURL = "/read/manifest/downloaded"
     private let otherURL = "/read/manifest/not-downloaded"
+    private let downloadedManifest = "downloaded"
 
     override func setUp() async throws {
         try await super.setUp()
@@ -67,10 +71,10 @@ final class LibraryMetadataPrefetcherTests: XCTestCase {
                 #"{"locator":{"href":"chapter3.xhtml","type":"application/xhtml+xml"}}"#
             ),
             "/api/userdata/highlights": StubURLProtocol.ok(
-                #"{"highlights":[{"id":"h1","color":"yellow","createdAt":1765000000000}]}"#
+                #"{"items":[{"id":"h1","color":"yellow","createdAt":1765000000000}]}"#
             ),
-            "/api/userdata/bookmarks": StubURLProtocol.ok(#"{"bookmarks":[]}"#),
-            "/api/userdata/notes": StubURLProtocol.ok(#"{"notes":[]}"#),
+            "/api/userdata/bookmarks": StubURLProtocol.ok(#"{"items":[]}"#),
+            "/api/userdata/notes": StubURLProtocol.ok(#"{"items":[]}"#),
         ])
     }
 
@@ -97,15 +101,15 @@ final class LibraryMetadataPrefetcherTests: XCTestCase {
     // MARK: -
 
     func testADownloadedBooksPositionAndListsAreCached() async throws {
-        try await pretendDownloaded(downloadedURL)
+        try await pretendDownloaded(downloadedManifest)
         serveEverything()
 
         await prefetcher.prefetchAllDownloaded()
 
-        let position = await positions.localPosition(manifestURL: downloadedURL)
+        let position = await positions.localPosition(manifestURL: downloadedManifest)
         XCTAssertNotNil(position, "the position was never cached, so the book opens at page one")
 
-        let highlights = await annotations.cached(StoredHighlight.self, manifestURL: downloadedURL)
+        let highlights = await annotations.cached(StoredHighlight.self, manifestURL: downloadedManifest)
         XCTAssertEqual(highlights.map(\.id), ["h1"])
     }
 
@@ -113,7 +117,7 @@ final class LibraryMetadataPrefetcherTests: XCTestCase {
     /// library would be a long sweep in aid of nothing: a book with no local file cannot be
     /// opened offline anyway.
     func testABookThatIsNotDownloadedIsLeftAlone() async throws {
-        try await pretendDownloaded(downloadedURL)
+        try await pretendDownloaded(downloadedManifest)
         serveEverything()
 
         await prefetcher.prefetchAllDownloaded()
@@ -128,7 +132,7 @@ final class LibraryMetadataPrefetcherTests: XCTestCase {
     /// Offline, the library fetch falls back to the cache and the sweep stops there -- rather
     /// than spending a timeout per list per book to learn the same thing four times over.
     func testAnUnreachableServerEndsTheSweepImmediately() async throws {
-        try await pretendDownloaded(downloadedURL)
+        try await pretendDownloaded(downloadedManifest)
         // Seed the cache so the fetch has something to fall back to, which is what makes it
         // *stale* rather than a hard failure.
         serveEverything()

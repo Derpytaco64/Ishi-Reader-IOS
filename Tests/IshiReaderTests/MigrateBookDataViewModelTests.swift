@@ -51,10 +51,10 @@ final class MigrateBookDataViewModelTests: XCTestCase {
                 #"{"locator":{"href":"c.xhtml","type":"application/xhtml+xml","locations":{"totalProgression":0.42}}}"#
             ),
             "/api/userdata/highlights": StubURLProtocol.ok(
-                #"{"highlights":[{"id":"h1","color":"yellow","createdAt":1},{"id":"h2","color":"blue","createdAt":2}]}"#
+                #"{"items":[{"id":"h1","color":"yellow","createdAt":1},{"id":"h2","color":"blue","createdAt":2}]}"#
             ),
-            "/api/userdata/bookmarks": StubURLProtocol.ok(#"{"bookmarks":[]}"#),
-            "/api/userdata/notes": StubURLProtocol.ok(#"{"notes":[{"id":"n1","text":"a thought","createdAt":1}]}"#),
+            "/api/userdata/bookmarks": StubURLProtocol.ok(#"{"items":[]}"#),
+            "/api/userdata/notes": StubURLProtocol.ok(#"{"items":[{"id":"n1","text":"a thought","createdAt":1}]}"#),
             "/api/userdata/migrateBookData": migrate,
         ])
     }
