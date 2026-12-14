@@ -27,6 +27,12 @@ public final class AppEnvironment {
     /// schedule.
     public let sync: SyncCoordinator
 
+    /// Seeds a downloaded book's caches while there is still a server to seed them from.
+    public let prefetcher: LibraryMetadataPrefetcher
+
+    /// Moves one book's data onto another entry. Rarely used and never automatic.
+    public let migration: BookMigrationRepository
+
     public init(
         preferences: AppPreferences,
         readerPreferences: ReaderPreferencesStore = ReaderPreferencesStore(),
@@ -57,6 +63,13 @@ public final class AppEnvironment {
         self.sync = SyncCoordinator(
             api: api,
             drains: [positions, annotations, libraryPrefs]
+        )
+        self.migration = BookMigrationRepository(api: api)
+        self.prefetcher = LibraryMetadataPrefetcher(
+            library: self.library,
+            downloads: self.downloads,
+            positions: positions,
+            annotations: annotations
         )
     }
 

@@ -67,6 +67,7 @@ public struct MainTabsScreen: View {
     /// What every grid asks about a book before drawing it. One object for the whole shell: four
     /// screens draw covers and the answer is one directory listing.
     @State private var availability: BookAvailability
+    @State private var migrationModel: MigrateBookDataViewModel
     @State private var activeDownloads: [DownloadProgress] = []
     @State private var isSyncing = false
 
@@ -101,6 +102,14 @@ public struct MainTabsScreen: View {
         )
         self._settingsModel = State(
             initialValue: SettingsViewModel(libraryPrefs: environment.libraryPrefs)
+        )
+        self._migrationModel = State(
+            initialValue: MigrateBookDataViewModel(
+                library: environment.library,
+                positions: environment.positions,
+                annotations: environment.annotations,
+                migration: environment.migration
+            )
         )
         self._availability = State(
             initialValue: BookAvailability(
@@ -152,6 +161,7 @@ public struct MainTabsScreen: View {
                 avatarURL: avatarURL,
                 serverURL: serverURL,
                 downloads: environment.downloads,
+                migration: migrationModel,
                 onSignOut: onSignOut
             )
             .appSettings(settings)
@@ -180,8 +190,13 @@ public struct MainTabsScreen: View {
         .task {
             for await downloads in await environment.downloads.downloads() {
                 activeDownloads = downloads
-                // A download that has just finished is a book that is now available offline.
-                if downloads.isEmpty { await refreshAvailability() }
+                // A download that has just finished is a book that is now available offline --
+                // which is also the moment to fetch everything that book's screens will want
+                // when there is no longer a server to ask.
+                if downloads.isEmpty {
+                    await refreshAvailability()
+                    Task { await environment.prefetcher.prefetchAllDownloaded() }
+                }
             }
         }
         .task {

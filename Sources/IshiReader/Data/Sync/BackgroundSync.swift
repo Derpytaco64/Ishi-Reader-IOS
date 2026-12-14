@@ -28,11 +28,17 @@ public enum BackgroundSync {
     /// long before this fires.
     public static let earliestDelay: TimeInterval = 15 * 60
 
-    /// What the background task does. Drains, then asks for another slot if anything is still
-    /// queued -- there is no retry policy to configure here the way WorkManager has one, so
+    /// What the background task does: push what is queued, then pull what a downloaded book will
+    /// need if the network is gone by the time it is opened. Asks for another slot if anything is
+    /// still queued -- there is no retry policy to configure here the way WorkManager has one, so
     /// re-submitting is the retry.
-    public static func run(coordinator: SyncCoordinator) async {
+    ///
+    /// Pushing first, deliberately. The two are independent, but a background task can be stopped
+    /// at any moment, and what this device holds and the server has never seen is worth more than
+    /// a cache that can be filled again later.
+    public static func run(coordinator: SyncCoordinator, prefetcher: LibraryMetadataPrefetcher?) async {
         let settled = await coordinator.sync()
+        await prefetcher?.prefetchAllDownloaded()
         if !settled { schedule() }
     }
 

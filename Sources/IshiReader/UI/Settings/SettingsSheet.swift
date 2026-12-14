@@ -18,6 +18,7 @@ public struct SettingsSheet: View {
     private let avatarURL: URL?
     private let serverURL: String?
     private let downloads: BookDownloadRepository?
+    private let migration: MigrateBookDataViewModel?
     private let onSignOut: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +29,7 @@ public struct SettingsSheet: View {
         avatarURL: URL? = nil,
         serverURL: String? = nil,
         downloads: BookDownloadRepository? = nil,
+        migration: MigrateBookDataViewModel? = nil,
         onSignOut: @escaping () -> Void
     ) {
         self.model = model
@@ -35,6 +37,7 @@ public struct SettingsSheet: View {
         self.avatarURL = avatarURL
         self.serverURL = serverURL
         self.downloads = downloads
+        self.migration = migration
         self.onSignOut = onSignOut
     }
 
@@ -46,6 +49,7 @@ public struct SettingsSheet: View {
                 avatarURL: avatarURL,
                 serverURL: serverURL,
                 downloads: downloads,
+                migration: migration,
                 onSignOut: onSignOut
             )
             .navigationTitle("Settings")
@@ -68,10 +72,13 @@ struct SettingsList: View {
     let serverURL: String?
     /// Nil in previews and the screenshot harness, which have no files to report on.
     var downloads: BookDownloadRepository?
+    /// Nil where there is no library to migrate between -- previews, and the harness.
+    var migration: MigrateBookDataViewModel?
     let onSignOut: () -> Void
 
     @State private var isConfirmingSignOut = false
     @State private var isConfirmingDeleteAll = false
+    @State private var isMigrating = false
     @State private var storage: StorageUsage?
 
     private var settings: AppSettings { model.settings }
@@ -84,9 +91,17 @@ struct SettingsList: View {
             covers
             homeShelves
             downloadedFiles
+            maintenance
             about
         }
         .task { await refreshStorage() }
+        .sheet(isPresented: $isMigrating) {
+            if let migration {
+                MigrateBookDataSheet(model: migration)
+                    .appSettings(settings)
+                    .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+            }
+        }
         .confirmationDialog(
             "Sign out?",
             isPresented: $isConfirmingSignOut,
@@ -247,6 +262,21 @@ struct SettingsList: View {
             Text("Home shelves")
         } footer: {
             Text("Shown in this order on Home. These follow your account, not this device.")
+        }
+    }
+
+    // MARK: - Maintenance
+
+    /// One entry, and only when there is something behind it. Android keeps this in the user
+    /// menu; here it belongs with the other things that are done rarely and deliberately.
+    @ViewBuilder
+    private var maintenance: some View {
+        if migration != nil {
+            Section {
+                Button("Migrate Book Data\u{2026}") { isMigrating = true }
+            } footer: {
+                Text("Moves one book's progress and annotations onto another entry \u{2014} for when editing a book's metadata made the library list it twice.")
+            }
         }
     }
 
