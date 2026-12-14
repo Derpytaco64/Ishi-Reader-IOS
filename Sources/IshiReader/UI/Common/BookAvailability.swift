@@ -10,7 +10,11 @@ import SwiftUI
 /// **Held in the environment rather than in each view model.** Four screens draw covers, and the
 /// download set is one listing of one directory; giving each view model its own copy would mean
 /// four listings per refresh and four chances for them to disagree about the same book.
-@MainActor
+/// **Not `@MainActor`, deliberately.** An `EnvironmentKey`'s default value is a static property
+/// with no isolation at all, so a main-actor-isolated class cannot supply one -- not even through
+/// a `nonisolated` initialiser, since that initialiser may not write isolated stored properties
+/// either. Everything that writes to this is already on the main actor (a view, or the shell), and
+/// the one write that follows an `await` says so for itself.
 @Observable
 public final class BookAvailability {
 
@@ -46,11 +50,7 @@ public final class BookAvailability {
 
     /// For previews, the screenshot harness and the environment's own default, none of which
     /// have a repository to ask.
-    ///
-    /// `nonisolated` so the environment key below can build one: an `EnvironmentKey`'s default is
-    /// a static property with no isolation at all, and this initialiser touches nothing but its
-    /// own stored properties.
-    public nonisolated init(
+    public init(
         downloaded: Set<String>,
         isOffline: Bool = false,
         showDownloadedOnly: Bool = false
@@ -63,6 +63,11 @@ public final class BookAvailability {
     }
 
     /// Re-reads which of these books are on disk, in one directory listing.
+    ///
+    /// `@MainActor` because the write below happens *after* an await, and a continuation resumes
+    /// wherever it likes: without this the observable state a view is reading would be mutated
+    /// off the main actor.
+    @MainActor
     public func refresh(for books: [Book]) async {
         guard let downloads else { return }
         downloaded = await downloads.downloaded(from: books.map(\.manifestURL))
