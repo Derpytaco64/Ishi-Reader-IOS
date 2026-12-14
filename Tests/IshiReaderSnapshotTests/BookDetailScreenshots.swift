@@ -172,11 +172,23 @@ final class BookDetailScreenshots: XCTestCase {
 /// which is what a real highlight looks like.
 private enum DetailFixtures {
 
-    static func locator(quote: String? = nil) -> IshiReader.JSONValue {
+    /// Each annotation gets its **own** place in the book. One shared locator made all three rows
+    /// read "14.0%" while their chapter titles said chapters two, three and five -- a fixture
+    /// disagreeing with itself, and one that left the book-order sort nothing to sort by, so the
+    /// order on screen was the id tiebreak rather than the thing the section is supposed to show.
+    static func locator(
+        chapter: Int,
+        position: Int,
+        progression: Double,
+        quote: String? = nil
+    ) -> IshiReader.JSONValue {
         var object: [String: IshiReader.JSONValue] = [
-            "href": .string("OEBPS/chapter-2.xhtml"),
+            "href": .string("OEBPS/chapter-\(chapter).xhtml"),
             "type": .string("application/xhtml+xml"),
-            "locations": .object(["position": .int(58), "totalProgression": .double(0.14)]),
+            "locations": .object([
+                "position": .int(position),
+                "totalProgression": .double(progression),
+            ]),
         ]
         if let quote { object["text"] = .object(["highlight": .string(quote)]) }
         return .object(object)
@@ -186,6 +198,9 @@ private enum DetailFixtures {
         StoredHighlight(
             id: "h1",
             locator: locator(
+                chapter: 2,
+                position: 58,
+                progression: 0.14,
                 quote: "She had the particular stillness of someone who has decided something and not yet said it."
             ),
             color: "green",
@@ -197,7 +212,7 @@ private enum DetailFixtures {
     static let bookmarks: [StoredBookmark] = [
         StoredBookmark(
             id: "b1",
-            locator: locator(),
+            locator: locator(chapter: 3, position: 121, progression: 0.29),
             createdAt: 1_765_000_000_000,
             chapterTitle: "3. An Aside"
         ),
@@ -206,7 +221,12 @@ private enum DetailFixtures {
     static let notes: [StoredNote] = [
         StoredNote(
             id: "n1",
-            locator: locator(quote: "the second letter, which he never sent"),
+            locator: locator(
+                chapter: 5,
+                position: 236,
+                progression: 0.57,
+                quote: "the second letter, which he never sent"
+            ),
             text: "This contradicts chapter two -- unless the letter is the one she burned.",
             createdAt: 1_765_100_000_000,
             updatedAt: 1_765_210_000_000,

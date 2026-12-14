@@ -794,6 +794,10 @@ again.** The discipline that carried Phase 3 carried this one.
   while the card, which is anchored in the navigator's coordinates, ignores it -- so the two were
   a Dynamic Island apart in the picture. A fixture fault that looked exactly like a layout fault,
   which is the third time this phase a picture has accused the app of the instrument's mistake.
+* **Three annotations at one spot.** The second pass caught the detail fixture handing all three
+  rows the same locator: every row read "14.0%" while the chapter titles beside them said two,
+  three and five, and the book-order sort had nothing to sort by, so what the picture showed was
+  the id tiebreak. A fixture that agrees with itself is the whole point of taking the picture.
 
 One thing the review looked at and left alone: with the app in dark mode and the book's own theme
 light, the card is a dark surface floating on a white page. That is the same call the scrub bar
