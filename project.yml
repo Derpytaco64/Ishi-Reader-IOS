@@ -105,10 +105,17 @@ targets:
         # equivalent and the app is unusable without it.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        # Audiobook playback with the screen locked (Phase 6). This is an Info.plist key, not a
-        # restricted entitlement, so it works under free-Apple-ID signing.
+        # Audiobook playback with the screen locked (Phase 6), and the opportunistic outbox
+        # drain (Phase 5). Both are Info.plist keys rather than restricted entitlements, so they
+        # work under free-Apple-ID signing -- unlike App Groups, Push or iCloud, which do not.
         UIBackgroundModes:
           - audio
+          - fetch
+        # Must match `BackgroundSync.identifier` exactly: a submission for an identifier that is
+        # not listed here throws, and the drain would simply never run in the background with
+        # nothing on screen to say so. `AppInfoTests` asserts the two agree.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.ishireader.app.refresh
         # "Save image" from the reader's long-press menu and the image viewer (Phase 8).
         NSPhotoLibraryAddUsageDescription: Saves book covers and in-book images to your photo library.
         ITSAppUsesNonExemptEncryption: false

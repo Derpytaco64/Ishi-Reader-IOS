@@ -11,5 +11,11 @@ struct IshiReaderApp: App {
         WindowGroup {
             RootView(environment: environment)
         }
+        // The coordinator alone is captured, not the whole environment: this closure is
+        // `@Sendable` and runs off the main actor, and `AppEnvironment` is a plain class that
+        // holds things which are not safe to carry across that line. The coordinator is an actor.
+        .backgroundTask(.appRefresh(BackgroundSync.identifier)) { [sync = environment.sync] in
+            await BackgroundSync.run(coordinator: sync)
+        }
     }
 }
