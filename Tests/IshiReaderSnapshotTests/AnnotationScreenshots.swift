@@ -292,6 +292,7 @@ private struct CardOverAPage: View {
 
                 HighlightColorPopover(
                     anchor: page.anchor,
+                    colors: colors,
                     selected: selected,
                     onSelect: { _ in },
                     onDelete: canDelete ? {} : nil,

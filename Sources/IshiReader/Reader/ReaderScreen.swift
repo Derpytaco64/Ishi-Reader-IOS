@@ -218,6 +218,7 @@ struct ReaderContent: View {
         if let annotations = model.annotations, let pending = annotations.pendingHighlight {
             HighlightColorPopover(
                 anchor: pending.frame,
+                colors: pageColors,
                 selected: pending.color,
                 onSelect: { color in Task { await annotations.chooseColor(color) } },
                 onDelete: pending.isExisting

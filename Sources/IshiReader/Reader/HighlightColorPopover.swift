@@ -11,9 +11,18 @@ import SwiftUI
 /// `Selection.frame` is in the navigator view's own space, and the navigator fills the screen
 /// edge to edge. A layer that respected the safe area would offset every card by the top inset,
 /// putting it a notch's height away from the text it belongs to.
+///
+/// **Drawn in the page's colours, not the app's**, like the chapter bar and the position bar
+/// either side of it -- `.selectionPopover` on the website is `background: var(--th-theme-
+/// background); color: var(--th-theme-text)`, the reading theme's own pair. The app's appearance
+/// and the book's are separate settings here, so a card that followed the app put a dark slab on
+/// a white page for anyone reading a light book in a dark app. Opaque for the same reason the
+/// website's is: this floats over running text, and a translucent card is a card with words
+/// through it.
 struct HighlightColorPopover: View {
 
     let anchor: CGRect?
+    let colors: ReaderPageColors
     let selected: HighlightColor?
     let onSelect: (HighlightColor) -> Void
     /// Non-nil only for an existing highlight.
@@ -57,7 +66,7 @@ struct HighlightColorPopover: View {
                         .frame(width: 30, height: 30)
                         .overlay {
                             if color == selected {
-                                Circle().strokeBorder(IshiTheme.onSurface, lineWidth: 2)
+                                Circle().strokeBorder(colors.foreground, lineWidth: 2)
                             }
                         }
                 }
@@ -70,7 +79,7 @@ struct HighlightColorPopover: View {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(.body)
-                        .foregroundStyle(IshiTheme.onSurface)
+                        .foregroundStyle(colors.foreground)
                         .frame(width: 30, height: 30)
                 }
                 .buttonStyle(.plain)
@@ -80,8 +89,8 @@ struct HighlightColorPopover: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(width: cardWidth, height: cardHeight)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+        .background(colors.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
     }
 
     /// Centred on the anchor, then pulled back inside the screen -- a selection near either edge
@@ -109,6 +118,7 @@ struct HighlightColorPopover: View {
         Color(white: 0.95)
         HighlightColorPopover(
             anchor: CGRect(x: 60, y: 300, width: 200, height: 20),
+            colors: ReaderPageColors(settings: ReaderSettings()),
             selected: nil,
             onSelect: { _ in },
             onDelete: nil,
@@ -122,6 +132,7 @@ struct HighlightColorPopover: View {
         Color(white: 0.95)
         HighlightColorPopover(
             anchor: CGRect(x: 60, y: 300, width: 200, height: 20),
+            colors: ReaderPageColors(settings: ReaderSettings()),
             selected: .pink,
             onSelect: { _ in },
             onDelete: {},

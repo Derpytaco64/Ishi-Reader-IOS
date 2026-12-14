@@ -941,6 +941,15 @@ which is not 0.45 -- the same highlight was quietly fainter here than on the pho
 from. Found by asking what the stand-in page above should fill a highlight at, which is a question
 the capsule version never raised.
 
+**77. The one card that floats over the book was wearing the app's clothes.** With real type
+under it, the first capture showed a dark slab on a white page: `HighlightColorPopover` used
+`.regularMaterial` and `IshiTheme.onSurface`, so it followed the app's appearance while the page
+followed the reading theme -- two settings that are deliberately independent here. The chapter bar
+and the position bar either side of it already take `ReaderPageColors`; the website settles it
+outright, `.selectionPopover` being `background: var(--th-theme-background); color:
+var(--th-theme-text)`. It takes the page's colours now, and opaquely: the light capture had the
+sentence behind the card legible through it, which is not a card.
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android
