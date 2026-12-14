@@ -187,29 +187,13 @@ struct MigrateBookDataContent: View {
     @ViewBuilder
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Shown as two rows rather than named in a sentence. Android writes
-            // "overwrite <destination>'s data with <source>'s", which says nothing at all when
-            // both are called "Dubliners" -- and two entries with the same title is the only
-            // reason anyone opens this screen. The rows carry the date each was added, which is
-            // what actually tells them apart.
-            if let source = model.source, let destination = model.destination {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("From").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
-                    BookRow(book: source)
-                    Image(systemName: "arrow.down")
-                        .font(.caption)
-                        .foregroundStyle(IshiTheme.onSurfaceVariant)
-                        .padding(.leading, 14)
-                    Text("To").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
-                    BookRow(book: destination)
-                }
+            pair
 
-                Text(
-                    "Everything the second book has -- progress, reading time, completed reads and annotations -- is replaced by the first book's. This can't be undone."
-                )
-                .font(.subheadline)
-                .foregroundStyle(IshiTheme.error)
-            }
+            Text(
+                "Everything the second book has \u{2014} progress, reading time, completed reads and annotations \u{2014} is replaced by the first book's. This can't be undone."
+            )
+            .font(.subheadline)
+            .foregroundStyle(IshiTheme.error)
 
             if let errorMessage = model.errorMessage {
                 Text(errorMessage)
@@ -244,12 +228,15 @@ struct MigrateBookDataContent: View {
 
     private var finished: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // The same two rows as the confirmation, for the same reason: "Dubliners now has
+            // Dubliners's data" is not a result anyone can check.
             Label {
-                Text("\u{201C}\(model.destination?.title ?? "")\u{201D} now has \u{201C}\(model.source?.title ?? "")\u{201D}'s data.")
-                    .font(.subheadline)
+                Text("The data has moved.").font(.subheadline)
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
             }
+
+            pair
 
             Text("The book it came from keeps its own copy. Delete it from your library if it was a duplicate.")
                 .font(.footnote)
@@ -267,6 +254,30 @@ struct MigrateBookDataContent: View {
             Spacer(minLength: 0)
         }
         .padding(16)
+    }
+}
+
+private extension MigrateBookDataContent {
+
+    /// Source above destination.
+    ///
+    /// Android names both books in a sentence, which says nothing at all when both are called
+    /// "Dubliners" -- and two entries with the same title is the only reason anyone opens this
+    /// screen. The rows carry the date each was added, which is what actually tells them apart.
+    @ViewBuilder
+    var pair: some View {
+        if let source = model.source, let destination = model.destination {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("From").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
+                BookRow(book: source)
+                Image(systemName: "arrow.down")
+                    .font(.caption)
+                    .foregroundStyle(IshiTheme.onSurfaceVariant)
+                    .padding(.leading, 14)
+                Text("To").font(.caption).foregroundStyle(IshiTheme.onSurfaceVariant)
+                BookRow(book: destination)
+            }
+        }
     }
 }
 
