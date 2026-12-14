@@ -48,7 +48,16 @@ final class BookDetailScreenshots: XCTestCase {
     /// information with two buttons beside it rather than three competing things.
     func testTheAnnotationsSection() throws {
         try capture(
-            BookDetailViewModel.previewBook,
+            // A sparse book on purpose. The section sits under the description, and with the
+            // fully-populated fixture it lands below the fold -- the first capture of this case
+            // showed the header and nothing of what it was for. The harness renders one screen,
+            // not a scrolled page, so the fixture has to leave room.
+            Book(
+                title: "A Marked-Up Book",
+                author: "Sample Author 23",
+                cover: "",
+                url: "/read/manifest/annotated"
+            ),
             named: "BookDetail-11-Annotations",
             percentRead: 42.5,
             devices: [.phone, .phoneSmall],

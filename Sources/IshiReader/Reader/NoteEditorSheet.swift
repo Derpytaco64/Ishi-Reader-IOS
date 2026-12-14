@@ -41,13 +41,22 @@ struct NoteEditorSheet: View {
                         .italic()
                         .foregroundStyle(IshiTheme.onSurfaceVariant)
                         .lineLimit(4)
+                        // `TextEditor` insets its own text by about this much, and a quote
+                        // sitting five points to the left of the note it belongs to is the kind
+                        // of thing that reads as sloppy without being nameable.
+                        .padding(.leading, 5)
                 }
 
                 TextEditor(text: $text)
                     .font(.body)
                     .focused($isFocused)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 120)
+                    // Bounded, not merely a minimum. A `TextEditor` takes every point it is
+                    // offered, so a minimum height let it swallow the whole sheet and pushed
+                    // "Delete note" to the bottom of the screen -- where the keyboard would have
+                    // covered it anyway. It scrolls past this, and the note stays next to its own
+                    // controls.
+                    .frame(height: 200)
                     .overlay(alignment: .topLeading) {
                         // `TextEditor` has no placeholder of its own.
                         if text.isEmpty {

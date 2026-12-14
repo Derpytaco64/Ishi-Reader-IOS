@@ -771,6 +771,35 @@ the menu, `EditingActionsController.buildMenu` inserting them `atStartOfMenu: .s
 `ReaderHostController` was added in 3c for precisely this: a custom action's selector has to be
 found on a responder *wrapping* the navigator.
 
+**66. What the screenshot review found this phase: four defects, two of them in the instrument
+again.** The discipline that carried Phase 3 carried this one.
+
+* **A decoration tint is a fill behind text, not a colour to draw with.** The panel's note badge
+  used `AnnotationTint.note` so the panel and the page would agree on what a note looks like.
+  `#B0B0B0` on white is about 2.2:1 -- a smudge where the bookmark's orange was an icon. Notes use
+  the ordinary secondary content colour now; the page keeps its neutral tint, where it is a fill
+  under text and perfectly legible.
+* **The row's meta line lost its timestamp.** Chapter, place in the book and time do not fit on
+  one caption line at phone width, and the third was always the one cut: "Last edited Dec 8, 2025
+  at..." says less than nothing. Two lines. Android truncates the same way and is not followed.
+* **The note editor's field swallowed the sheet.** A `TextEditor` takes every point offered, so a
+  `minHeight` let it fill the screen and pushed "Delete note" to the bottom -- where the keyboard
+  would have covered it anyway. Bounded instead, which also puts the quote, the note and its
+  controls in one block. Its quote was five points left of the note, too: `TextEditor` insets its
+  own text and a plain `Text` does not.
+* **The detail screen's new section was below the fold** -- the first capture showed the header
+  and nothing of what the case was for. The harness renders one screen rather than a scrolled
+  page, so that case now uses a sparse book.
+* **The highlight-card fixture disagreed with itself.** It drew the passage inside the safe area
+  while the card, which is anchored in the navigator's coordinates, ignores it -- so the two were
+  a Dynamic Island apart in the picture. A fixture fault that looked exactly like a layout fault,
+  which is the third time this phase a picture has accused the app of the instrument's mistake.
+
+One thing the review looked at and left alone: with the app in dark mode and the book's own theme
+light, the card is a dark surface floating on a white page. That is the same call the scrub bar
+makes -- a control is drawn in the app's chrome, page furniture in the book's colours -- and
+Android's popover uses its own `colorScheme.surface` for the same reason.
+
 **65. Jumping into a book at an annotation is a reader change, not an annotations one, and is
 not in this phase.** Android's detail-screen rows call `onJumpToLocator`, which opens the reader
 at that locator. Here the reader always opens at the saved position, so honouring that would mean

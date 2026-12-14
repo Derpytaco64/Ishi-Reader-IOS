@@ -199,7 +199,11 @@ struct AnnotationRowView: View {
                     Text(meta)
                         .font(.caption2)
                         .foregroundStyle(IshiTheme.onSurfaceVariant)
-                        .lineLimit(1)
+                        // Two, not one. Three facts -- chapter, place in the book, time -- do not
+                        // fit on one caption line at phone width, and the one being cut off was
+                        // always the timestamp: "Last edited Dec 8, 2025 at..." says less than
+                        // nothing. Android truncates here too.
+                        .lineLimit(2)
                 }
             }
 
@@ -209,9 +213,14 @@ struct AnnotationRowView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The colour of the thing on the page. Android shows a swatch for highlights and nothing at
-    /// all for the other two, which leaves a bookmark row and a note row looking identical; these
-    /// carry the same tints their decorations do, so the panel and the page agree.
+    /// What kind of thing this row is. Android shows a swatch for highlights and nothing at all
+    /// for the other two, which leaves a bookmark row and a note row looking identical.
+    ///
+    /// **A decoration tint is a fill behind text, not a colour to draw with.** The bookmark's
+    /// orange survives being a glyph; the note's neutral grey does not -- #B0B0B0 on white is
+    /// about 2.2:1, a smudge rather than an icon, and the first capture of this panel showed
+    /// exactly that. Notes use the ordinary secondary content colour instead, so the badge is
+    /// legible in both appearances while the page keeps its own neutral tint.
     @ViewBuilder
     private var badge: some View {
         switch row.kind {
@@ -224,7 +233,7 @@ struct AnnotationRowView: View {
         case .note:
             Image(systemName: "note.text")
                 .font(.caption2)
-                .foregroundStyle(Color(hex: AnnotationTint.note))
+                .foregroundStyle(IshiTheme.onSurfaceVariant)
         }
     }
 }

@@ -240,9 +240,13 @@ private struct CardOverAPage: View {
     }
 
     var body: some View {
+        // Full-bleed, like the navigator it stands in for. Without this the drawn passage is
+        // pushed down by the safe area while the card -- which is anchored in the navigator's own
+        // coordinates and ignores it -- is not, so the two disagree by the height of the Dynamic
+        // Island and the picture shows a card nowhere near its own passage. That is a fixture
+        // fault and it looked exactly like a layout fault.
         ZStack(alignment: .topLeading) {
             colors.background
-                .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 11) {
                 ForEach(0 ..< 24, id: \.self) { row in
@@ -269,6 +273,7 @@ private struct CardOverAPage: View {
                 onDismiss: {}
             )
         }
+        .ignoresSafeArea()
         .appSettings(AppSettings())
     }
 }
