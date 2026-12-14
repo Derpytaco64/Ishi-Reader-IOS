@@ -921,6 +921,26 @@ carrying the date it was added -- the one thing that actually distinguishes them
 sentence stopped trying to identify them by title. The picker rows carry it too, for the same
 reason one step earlier.
 
+**75. A picture with no type in it cannot answer a question about type.** The highlight card's
+captures drew the page as grey capsules, on the reasoning that the real page is a web view no
+harness can render -- which is true, and does not follow. Two of the three things that picture
+exists to show are about type: whether a pastel fill leaves the words under it readable, and
+whether the fill fits the line it sits on. Neither could be seen, and the capsules looked enough
+like a page that nobody asked. `CardOverAPage` now sets real prose in the reader's own serif at
+its own line height, wraps it to the device width with the same `UIFont` it draws with, and puts
+the fill behind actual words -- including a run that crosses a line break, which is one rectangle
+per line as the web view draws it too. The real decoration's corner radius and inset are still
+device-only, and the file says so.
+
+**76. Nobody set the decoration alpha on this client, so three clients tinted the same five
+colours differently.** Android sets `ANNOTATION_DECORATION_ALPHA = 0.45` and its comment explains
+why it has to: the decoration template renders a tinted decoration's background at that alpha and
+overrides whatever alpha the tint colour carries, so it is the only place the fill opacity can be
+set from. iOS passed no `decorationTemplates` at all and took the Swift toolkit's own default,
+which is not 0.45 -- the same highlight was quietly fainter here than on the phone it was ported
+from. Found by asking what the stand-in page above should fill a highlight at, which is a question
+the capsule version never raised.
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android

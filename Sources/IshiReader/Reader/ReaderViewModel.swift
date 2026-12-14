@@ -284,7 +284,10 @@ public final class ReaderViewModel {
                 config: EPUBNavigatorViewController.Configuration(
                     preferences: storedSettings.toEPUBPreferences(),
                     editingActions: ReaderSelectionActions.all,
-                    contentInset: Self.contentInsets(addingVerticalMargin: storedSettings.verticalMargin)
+                    contentInset: Self.contentInsets(addingVerticalMargin: storedSettings.verticalMargin),
+                    decorationTemplates: HTMLDecorationTemplate.defaultTemplates(
+                        alpha: Self.decorationAlpha
+                    )
                 )
             )
             navigator.delegate = self
@@ -329,6 +332,16 @@ public final class ReaderViewModel {
     }
 
     // MARK: - Settings
+
+    /// How strongly a highlight, note or bookmark is filled over the text it covers.
+    ///
+    /// Android's figure, and the reason it is a constant there is the reason it is one here: the
+    /// decoration template renders a tinted decoration's background at *this* alpha and overrides
+    /// whatever alpha channel the tint colour itself carries, so this is the only place the fill
+    /// opacity can be set from. Until this was passed, the Swift toolkit's own default applied and
+    /// the same five colours were fainter on this client than on the other two for no stated
+    /// reason.
+    private static let decorationAlpha = 0.45
 
     /// Readium's own default content insets, restated because adding to them means knowing them.
     ///
