@@ -16,10 +16,7 @@ struct MigrateBookDataSheet: View {
         MigrateBookDataContent(model: model)
             // Every opening starts over. Resuming a half-finished choice is how the wrong book
             // gets overwritten, and this is the only screen where that is irreversible.
-            .task {
-            guard autoStart else { return }
-            await model.start()
-        }
+            .task { await model.start() }
     }
 }
 
@@ -30,12 +27,6 @@ struct MigrateBookDataSheet: View {
 struct MigrateBookDataContent: View {
 
     @Bindable var model: MigrateBookDataViewModel
-
-    /// False only for the screenshot harness, which hosts the sheet in a real window and spins
-    /// the run loop -- so `.task` does fire there, and a pre-seeded model would be reset to an
-    /// empty flow and photographed as a spinner. Which is exactly what the first capture of this
-    /// screen was, seven times over.
-    var autoStart = true
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appSettings) private var settings
