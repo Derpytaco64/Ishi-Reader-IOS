@@ -690,7 +690,7 @@ non-deterministic, and the state lasts only as long as one SQLite read: `loading
 only between `markLoading()` and the sweeper's first progress report. A flaky harness is a worse
 trade than a faint sub-second spinner.
 
-## Phase 4 progress (annotations)
+## Phase 4 outcome (annotations)
 
 | Slice | What it covers | State |
 |---|---|---|
@@ -700,6 +700,12 @@ trade than a faint sub-second spinner.
 | 4d | The annotations panel: rows, filter, book-order sort, jump + flash | done |
 | 4e | The note editor | done |
 | 4f | Book detail's own annotations section, and the Markdown export | done |
+
+**Complete, with `IshiReader-0.4.0-unsigned.ipa`.** Highlights in five colours, bookmarks, notes,
+the panel with its filter, book-order sort, jump and flash, the system selection menu, the detail
+screen's section and the Markdown export, all green on `check` and reviewed in `snapshot` light
+and dark. What remains is the half no CI can reach: a real selection on a typeset page, the
+decoration anchored to it, the swipe affordances, and the safe area on a device with a notch.
 
 **Phase 1 already built the hard half of the data layer.** `AnnotationModels.swift` has all three
 item shapes with their `locator` left as an opaque `JSONValue`, `IshiAPI` has the nine routes, and
@@ -1031,7 +1037,7 @@ rather than a long dark period.
 | 1 | Foundation | All `Codable` models from `data/model/`, `APIClient` + `Endpoint` (from `ApiService.kt`), GRDB schema + migrations from `IshiReaderDatabase.kt`, cookie-backed session, theme/gold accent from `Theme.kt`. Fixture tests for every endpoint. **See Phase 1 outcome.** |
 | 2 | Shell + library | `LoginScreen`, user picker, `MainTabsScreen` tabs, library grid + search + sort, `BookCoverCard`, Home's four derived shelves, book detail, series view, shelves with emoji icons, settings. Reading position's conflict rule came early, because Home needs it. **See Phase 2 outcome.** |
 | 3 | EPUB reader | `EPUBNavigatorViewController` via Readium, position save/restore + time-based resolution + return-to-position bar, TOC panel with page numbers, reader settings sheet, chrome tap/fade, safe-area + notch handling, dynamic page count. Largest single phase — `ReaderActivity.kt` alone is 2,490 lines. **See Phase 3 outcome.** |
-| 4 | Annotations | Highlights with colour picker, bookmarks, notes (stored and exported as Markdown, drawn as plain text — see finding 60), annotations panel with jump + flash animation, selection menu. **See Phase 4 progress.** |
+| 4 | Annotations | Highlights with colour picker, bookmarks, notes (stored and exported as Markdown, drawn as plain text — see finding 60), annotations panel with jump + flash animation, selection menu. **See Phase 4 outcome.** |
 | 5 | Offline + sync | Book downloads, per-book status rings, delete-local, full offline entry, outbox + reconcilers, foreground/BGTask drain, migration tooling. |
 | 6 | Audiobooks | AVPlayer engine, lock-screen/Control Center transport, chapter-aware scrub bar with ticks, chapter list, listening-session tracking, square cover handling. |
 | 7 | Comics / CBZ | Readium fixed-layout/image navigator, `ComicInfo.xml` reading-progression + RTL, pinch-zoom and double-tap. **Risk:** Android needed a patched navigator fork for this; iOS will have its own distinct bugs. |
