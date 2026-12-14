@@ -104,6 +104,36 @@ final class LibraryScreenshots: XCTestCase {
             devices: [.phoneSmall, .pad]
         )
     }
+
+    // MARK: - Offline and the downloaded-only switch
+
+    /// Offline with two books downloaded: those two are openable and the rest are not, which is
+    /// what the dimming says. The grid is deliberately *not* filtered here -- a book that cannot
+    /// be opened right now is still a book the reader owns, and hiding it would make the library
+    /// look like it had shrunk.
+    func testOfflineDimsWhatCannotBeOpened() throws {
+        let downloaded = Set(books.prefix(2).map(\.manifestURL))
+        try capture(
+            .preview(books: books, isStale: true),
+            named: "Library-11-Offline-Dimmed",
+            availability: BookAvailability(downloaded: downloaded, isOffline: true),
+            devices: [.phone, .phoneSmall]
+        )
+    }
+
+    /// And with the switch on, where hiding them is exactly what was asked for.
+    func testTheDownloadedOnlySwitchHidesTheRest() throws {
+        let downloaded = Set(books.prefix(2).map(\.manifestURL))
+        try capture(
+            .preview(books: books),
+            named: "Library-12-Downloaded-Only",
+            availability: BookAvailability(
+                downloaded: downloaded,
+                isOffline: false,
+                showDownloadedOnly: true
+            )
+        )
+    }
 }
 
 /// The cover card on its own, large enough to actually inspect.
@@ -188,36 +218,6 @@ final class BookCoverCardScreenshots: XCTestCase {
         try ScreenshotHarness.capture(
             card(epub, progress: 30, selected: true),
             named: "CoverCard-Selected"
-        )
-    }
-
-    // MARK: - Offline and the downloaded-only switch
-
-    /// Offline with two books downloaded: those two are openable and the rest are not, which is
-    /// what the dimming says. The grid is deliberately *not* filtered here -- a book that cannot
-    /// be opened right now is still a book the reader owns, and hiding it would make the library
-    /// look like it had shrunk.
-    func testOfflineDimsWhatCannotBeOpened() throws {
-        let downloaded = Set(books.prefix(2).map(\.manifestURL))
-        try capture(
-            .preview(books: books, isStale: true),
-            named: "Library-11-Offline-Dimmed",
-            availability: BookAvailability(downloaded: downloaded, isOffline: true),
-            devices: [.phone, .phoneSmall]
-        )
-    }
-
-    /// And with the switch on, where hiding them is exactly what was asked for.
-    func testTheDownloadedOnlySwitchHidesTheRest() throws {
-        let downloaded = Set(books.prefix(2).map(\.manifestURL))
-        try capture(
-            .preview(books: books),
-            named: "Library-12-Downloaded-Only",
-            availability: BookAvailability(
-                downloaded: downloaded,
-                isOffline: false,
-                showDownloadedOnly: true
-            )
         )
     }
 }
