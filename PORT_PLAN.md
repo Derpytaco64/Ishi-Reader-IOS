@@ -837,6 +837,37 @@ Timestamps are shown per row but never sorted on. The export is the opposite and
 `buildAnnotationsMarkdown` sorts by `createdAt`, oldest first, because a document of one's own
 notes is a record of writing them.
 
+---
+
+## Phase 5 progress (offline + sync)
+
+| Slice | What it covers | State |
+|---|---|---|
+| 5a | One drain over every outbox there is, and the state a UI can watch | pending |
+| 5b | When it runs: foreground, sign-in, and a `BGTaskScheduler` bonus | pending |
+| 5c | Downloads as a feature: byte progress, an explicit action, delete-local | pending |
+| 5d | Offline: the flag, dimmed covers, and the downloaded-only filter | pending |
+| 5e | Settings' downloaded-files section | pending |
+| 5f | Seeding a downloaded book's caches before it is opened | pending |
+| 5g | Migrate Book Data | pending |
+
+**Most of the hard half already exists, written during Phases 1-4 against this phase.** Every
+outbox table is in the v1 schema, `PositionRepository` has `flushPending`/`hasPendingPositions`,
+`LibraryPrefsRepository` has `flushPendingPatch`/`hasPendingPatch`, `AnnotationsRepository` has
+a per-book `applyOutbox`, `BookCoverCard` takes an `isDimmed`, `AppPreferences` has
+`showDownloadedOnly`, and `BookDownloadRepository` has the directory, the listing and the
+delete. What this phase adds is the part none of them can do alone: something that decides *when*
+to push, a download that reports its bytes, and the screens that show both.
+
+**What this phase does not cover, because its data does not exist yet.** The reading-time,
+listening-time and AniList outboxes have tables and no repositories -- they belong to Phases 6
+and 8, which will register with the same coordinator rather than growing a second one. Android's
+`LibraryMetadataPrefetcher` seeds nine caches; the iOS one seeds the three that exist.
+
+### Things worth recording
+
+<!-- findings land here as they are found -->
+
 ## What the server source settles (read from Ishi-Read, not inferred)
 
 The Ishi-Read server source is available locally and is the authority for anything the Android

@@ -205,6 +205,38 @@ public actor AnnotationsRepository {
         await push(type, id: id, manifestURL: manifestURL)
     }
 
+    /// Every queued write for every book, replayed oldest first.
+    ///
+    /// The per-book retry in `all(_:manifestURL:)` only ever reaches the book whose panel is
+    /// open; this is what Phase 5's drain calls, and the two are the same push underneath. A row
+    /// whose kind this build does not know is left alone rather than dropped: a future phase adds
+    /// kinds to this enum (Android already has `COMPLETED_READ` and `COMPLETED_LISTEN`), and an
+    /// older build meeting a newer row should not be the thing that deletes it.
+    ///
+    /// Returns whether the outbox is now empty.
+    public func flushOutbox() async -> Bool {
+        var settled = true
+        for row in await allOutboxRows() {
+            let pushed: Bool
+            switch row.kind {
+            case .highlight: pushed = await push(StoredHighlight.self, id: row.itemId, manifestURL: row.manifestUrl)
+            case .bookmark: pushed = await push(StoredBookmark.self, id: row.itemId, manifestURL: row.manifestUrl)
+            case .note: pushed = await push(StoredNote.self, id: row.itemId, manifestURL: row.manifestUrl)
+            }
+            if !pushed { settled = false }
+        }
+        return settled
+    }
+
+    /// Whether this device is holding any annotation write at all, for the drain to skip a pass
+    /// that would do nothing.
+    public func hasPendingWrites() async -> Bool {
+        let count = (try? await database.writer.read { database in
+            try AnnotationOutboxRecord.fetchCount(database)
+        }) ?? 0
+        return count > 0
+    }
+
     /// Whether this device is still holding writes for one book, for the panel to say so.
     public func hasPendingWrites(manifestURL: String) async -> Bool {
         let count = (try? await database.writer.read { database in
@@ -240,14 +272,18 @@ public actor AnnotationsRepository {
 
     /// Sends one queued row and clears it if the server took it. A failure is left queued, which
     /// is the whole point of the outbox.
+    ///
+    /// Returns whether the row is now gone -- pushed, or dropped as unreadable. False means it is
+    /// still queued and worth retrying, which is what the drain reports upwards.
+    @discardableResult
     private func push<Item: AnnotationItem>(
         _ type: Item.Type,
         id: String,
         manifestURL: String
-    ) async {
-        guard await api.isConfigured else { return }
+    ) async -> Bool {
+        guard await api.isConfigured else { return false }
         guard let row = await outboxRow(kind: Item.annotationKind, manifestURL: manifestURL, id: id) else {
-            return
+            return true
         }
 
         let endpoint: Endpoint
@@ -264,7 +300,7 @@ public actor AnnotationsRepository {
             else {
                 Log.sync.error("a queued annotation could not be re-read; dropping it")
                 await clearOutboxRow(kind: Item.annotationKind, manifestURL: manifestURL, id: id)
-                return
+                return true
             }
             endpoint = built
         case .delete:
@@ -276,10 +312,12 @@ public actor AnnotationsRepository {
                 try await api.send(endpoint)
             }
             await clearOutboxRow(kind: Item.annotationKind, manifestURL: manifestURL, id: id)
+            return true
         } catch {
             Log.sync.debug(
                 "annotation push deferred: \(error.localizedDescription, privacy: .public)"
             )
+            return false
         }
     }
 
@@ -355,6 +393,14 @@ public actor AnnotationsRepository {
                 // the order the reader made them.
                 .order(Column("updatedAtMillis"))
                 .fetchAll(database)
+        }) ?? []
+    }
+
+    /// Every queued row across every book, oldest first -- the same order a single book's replay
+    /// uses, for the same reason: a create queued before an edit of the same item has to go first.
+    private func allOutboxRows() async -> [AnnotationOutboxRecord] {
+        (try? await database.writer.read { database in
+            try AnnotationOutboxRecord.order(Column("updatedAtMillis")).fetchAll(database)
         }) ?? []
     }
 

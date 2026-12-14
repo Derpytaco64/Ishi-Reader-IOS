@@ -23,6 +23,10 @@ public final class AppEnvironment {
     public let pageCounts: ExactPageCountRepository
     public let annotations: AnnotationsRepository
 
+    /// The one thing that drains the outboxes. Everything else queues; nothing else pushes on a
+    /// schedule.
+    public let sync: SyncCoordinator
+
     public init(
         preferences: AppPreferences,
         readerPreferences: ReaderPreferencesStore = ReaderPreferencesStore(),
@@ -35,11 +39,25 @@ public final class AppEnvironment {
         self.database = database
         self.auth = AuthRepository(api: api, database: database)
         self.library = LibraryRepository(api: api, database: database)
-        self.libraryPrefs = LibraryPrefsRepository(api: api, database: database)
-        self.positions = PositionRepository(api: api, database: database)
         self.downloads = BookDownloadRepository(api: api)
         self.pageCounts = ExactPageCountRepository(database: database)
-        self.annotations = AnnotationsRepository(api: api, database: database)
+
+        // The three that queue writes are held as locals first: `self` is not fully initialised
+        // until `sync` is, so the coordinator's own list cannot read them back off `self`.
+        let libraryPrefs = LibraryPrefsRepository(api: api, database: database)
+        let positions = PositionRepository(api: api, database: database)
+        let annotations = AnnotationsRepository(api: api, database: database)
+        self.libraryPrefs = libraryPrefs
+        self.positions = positions
+        self.annotations = annotations
+        // Ordered by what a reader would miss most if the process were cut off halfway through a
+        // pass -- a background task gets no promise about how long it has. A position is where
+        // someone is in a book; an annotation is something they wrote; the prefs patch is an
+        // accent colour and a shelf order.
+        self.sync = SyncCoordinator(
+            api: api,
+            drains: [positions, annotations, libraryPrefs]
+        )
     }
 
     /// The real graph, for the running app.
