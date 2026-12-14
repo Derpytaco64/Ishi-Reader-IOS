@@ -30,9 +30,15 @@ public struct ActivityRings<Content: View>: View {
         content
             // Outside the avatar rather than over it: the avatar is 28pt in a toolbar and a ring
             // drawn on top of it would cover the face it is there to show.
-            .padding(3)
+            //
+            // The two rings are deliberately unalike. Drawn at the same weight three points
+            // apart, at toolbar size they merged into one thick gold line and a reader could not
+            // have told a download from a sync -- which the first capture showed plainly. The
+            // download ring is now the heavier of the two and sits tight against the avatar; the
+            // sync ring is a thin arc further out.
+            .padding(2)
             .overlay { DownloadRing(downloads: downloads, accent: accent) }
-            .padding(3)
+            .padding(4)
             .overlay { SyncRing(isSyncing: isSyncing, accent: accent) }
     }
 }
@@ -72,14 +78,14 @@ struct DownloadRing: View {
                     // downloading, and the ring should say so even when it cannot say how far.
                     let fraction = download.fraction ?? 1
                     context.stroke(
-                        arc(in: size, from: from, sweep: drawn),
+                        arc(in: size, width: downloadRingWidth, from: from, sweep: drawn),
                         with: .color(accent.opacity(0.25)),
-                        style: strokeStyle
+                        style: stroke(downloadRingWidth)
                     )
                     context.stroke(
-                        arc(in: size, from: from, sweep: drawn * fraction),
+                        arc(in: size, width: downloadRingWidth, from: from, sweep: drawn * fraction),
                         with: .color(accent),
-                        style: strokeStyle
+                        style: stroke(downloadRingWidth)
                     )
                     start += sweep
                 }
@@ -108,15 +114,15 @@ struct SyncRing: View {
                 context.rotate(by: .degrees(rotation))
                 context.translateBy(x: -size.width / 2, y: -size.height / 2)
                 context.stroke(
-                    arc(in: size, from: -90, sweep: 110),
+                    arc(in: size, width: syncRingWidth, from: -90, sweep: 110),
                     with: .color(accent),
-                    style: strokeStyle
+                    style: stroke(syncRingWidth)
                 )
             } else if completion > 0 {
                 context.stroke(
-                    arc(in: size, from: -90, sweep: 360),
+                    arc(in: size, width: syncRingWidth, from: -90, sweep: 360),
                     with: .color(accent.opacity(completion)),
-                    style: strokeStyle
+                    style: stroke(syncRingWidth)
                 )
             }
         }
@@ -141,16 +147,21 @@ struct SyncRing: View {
 
 // MARK: - Drawing
 
-private let ringWidth: CGFloat = 2
+/// The heavier of the two, and the one with a track behind it: a download has a definite extent
+/// and should read as a ring being filled.
+private let downloadRingWidth: CGFloat = 2.5
 
-private var strokeStyle: StrokeStyle {
-    StrokeStyle(lineWidth: ringWidth, lineCap: .round)
+/// Thin, because a sync is a single travelling arc with no end state to fill towards.
+private let syncRingWidth: CGFloat = 1.5
+
+private func stroke(_ width: CGFloat) -> StrokeStyle {
+    StrokeStyle(lineWidth: width, lineCap: .round)
 }
 
 /// An arc inset by half the stroke, so a ring drawn at the edge of its frame is not clipped in
 /// half -- a `Canvas` does not grow to fit what is stroked into it.
-private func arc(in size: CGSize, from startDegrees: Double, sweep: Double) -> Path {
-    let radius = (min(size.width, size.height) - ringWidth) / 2
+private func arc(in size: CGSize, width: CGFloat, from startDegrees: Double, sweep: Double) -> Path {
+    let radius = (min(size.width, size.height) - width) / 2
     var path = Path()
     path.addArc(
         center: CGPoint(x: size.width / 2, y: size.height / 2),

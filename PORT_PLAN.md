@@ -845,9 +845,9 @@ notes is a record of writing them.
 |---|---|---|
 | 5a | One drain over every outbox there is, and the state a UI can watch | done |
 | 5b | When it runs: foreground, sign-in, network restore, and a background bonus | done |
-| 5c | Downloads that report their bytes, and what is on disk | pending |
-| 5d | Offline: the flag, dimmed covers, the downloaded-only filter, the rings | pending |
-| 5e | Settings' downloaded-files section, and an explicit delete | pending |
+| 5c | Downloads that report their bytes, and what is on disk | done |
+| 5d | Offline: the flag, dimmed covers, the downloaded-only filter, the rings | done |
+| 5e | Settings' downloaded-files section, and an explicit delete | done |
 | 5f | Seeding a downloaded book's caches before it is opened | pending |
 | 5g | Migrate Book Data | pending |
 
@@ -866,7 +866,43 @@ and 8, which will register with the same coordinator rather than growing a secon
 
 ### Things worth recording
 
-<!-- findings land here as they are found -->
+**67. Byte progress did not need the rewrite finding 46 feared.** That finding deferred download
+progress on the grounds that it meant a session-wide `URLSessionDelegate`, which would have
+replaced the async `download(for:)` convenience and every call built on it. It does not:
+`download(for:delegate:)` takes a delegate for **one task**, so the async path is untouched and a
+caller that wants no progress creates no delegate at all. The deferral was still right -- nothing
+before Phase 5 needed the number -- but the reason given for it was wrong.
+
+**68. A progress callback can outlive the download it belongs to.** Progress arrives on a
+`URLSession` delegate queue and hops onto the repository actor, and nothing orders those hops
+against each other or against the download finishing. A hop that lands after the finish re-adds
+the book to the active list with nothing left to remove it, and the ring spins for the rest of the
+session. Both guards in `report` exist for that: a book not in `inFlight` is ignored outright, and
+an update with fewer bytes than the one already published is dropped as a reordered older one.
+
+**69. An `EnvironmentKey`'s default cannot be main-actor-isolated.** `BookAvailability` started as
+a `@MainActor @Observable` class, which is what it morally is. An `EnvironmentKey`'s `defaultValue`
+is a static property with no isolation at all, so it cannot build one -- and marking the
+initialiser `nonisolated` does not help, because a nonisolated initialiser may not write isolated
+stored properties either. The class is therefore unisolated and the one method that writes *after*
+an await is marked `@MainActor`, which is where the hazard actually was.
+
+**70. A `GraphicsContext` rotates about its origin, not its centre.** Compose's `rotate` defaults
+to the centre of the drawing area, so Android's sync ring is a one-liner. The straight port swings
+the arc around the top-left corner of the avatar instead. Translate, rotate, translate back.
+
+**71. Two rings at the same weight are one ring.** Drawn three points apart in the same stroke and
+the same colour, the download and sync rings merged into a single thick gold line at the 28pt size
+they actually ship at -- legible only in the blown-up half of the same screenshot. They are now
+deliberately unalike: the download ring is heavier, has a track behind it and sits tight against
+the avatar; the sync ring is thin and further out.
+
+**72. The sixth section of six is a section no picture can show.** The downloads section sits
+below the account, theme, accent, cover-size and shelf sections, and the harness renders one
+screen rather than a scrolled page -- so capturing it through `SettingsList` produced a picture of
+everything except the thing being reviewed. Same fault as Phase 4's detail section, and the same
+fix the settings sheet itself already uses: `DownloadsSection` is its own view, and the screenshot
+renders it alone.
 
 ## What the server source settles (read from Ishi-Read, not inferred)
 

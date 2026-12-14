@@ -15,8 +15,6 @@ final class SettingsScreenshots: XCTestCase {
         named name: String,
         user: PublicUser? = LoginViewModel.previewUsers.first,
         serverURL: String? = "https://ishi.example.test",
-        storage: StorageUsage? = nil,
-        availability: BookAvailability = BookAvailability(downloaded: []),
         devices: [ScreenshotHarness.Device] = [.phone]
     ) throws {
         try ScreenshotHarness.capture(
@@ -26,13 +24,11 @@ final class SettingsScreenshots: XCTestCase {
                     user: user,
                     avatarURL: nil,
                     serverURL: serverURL,
-                    storageOverride: storage,
                     onSignOut: {}
                 )
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .appSettings(settings)
-                .bookAvailability(availability)
                 .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
             },
             named: name,
@@ -112,21 +108,61 @@ final class SettingsScreenshots: XCTestCase {
         try capture(AppSettings(), named: "Settings-8-No-User", user: nil, serverURL: nil)
     }
 
-    /// The downloads section with books on the device: the switch, what they cost, and a
-    /// destructive action that has to read as destructive without shouting.
-    func testTheDownloadsSectionWithBooksOnTheDevice() throws {
-        try capture(
-            AppSettings(),
-            named: "Settings-9-Downloads",
-            storage: StorageUsage(fileCount: 12, bytes: 1_480_000_000),
-            availability: BookAvailability(downloaded: [], showDownloadedOnly: true),
+    /// The downloads section, rendered on its own.
+    ///
+    /// Not through the whole sheet: it is the sixth section of six, the harness renders one
+    /// screen rather than a scrolled page, and the first capture of it through `SettingsList`
+    /// showed the account row and four sections of nothing to do with downloads. Same fault as
+    /// Phase 4's detail section, and the same fix as `SettingsList` itself -- the part that has
+    /// to be looked at is a view of its own.
+    private func captureSection(
+        storage: StorageUsage?,
+        showDownloadedOnly: Bool,
+        named name: String
+    ) throws {
+        let settings = AppSettings()
+        try ScreenshotHarness.capture(
+            NavigationStack {
+                Form {
+                    DownloadsSection(storage: storage, onDeleteAll: {})
+                }
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .appSettings(settings)
+                .bookAvailability(
+                    BookAvailability(downloaded: [], showDownloadedOnly: showDownloadedOnly)
+                )
+                .ishiTheme(mode: settings.theme, accentColor: settings.accentColor)
+            },
+            named: name,
             devices: [.phone, .phoneSmall]
         )
     }
 
+    /// Books on the device: the switch, what they cost, and a destructive action that has to read
+    /// as destructive without shouting.
+    func testTheDownloadsSectionWithBooksOnTheDevice() throws {
+        try captureSection(
+            storage: StorageUsage(fileCount: 12, bytes: 1_480_000_000),
+            showDownloadedOnly: true,
+            named: "Settings-9-Downloads"
+        )
+    }
+
     /// And with none, which is every install until the first book is opened. The row still says
-    /// something rather than leaving the section looking broken.
+    /// something rather than leaving the section looking broken -- and the switch is off, which
+    /// is the only honest state when there is nothing to filter down to.
     func testTheDownloadsSectionWithNothingDownloaded() throws {
-        try capture(AppSettings(), named: "Settings-10-No-Downloads")
+        try captureSection(storage: nil, showDownloadedOnly: false, named: "Settings-10-No-Downloads")
+    }
+
+    /// One book, because "1 books" is the kind of thing that survives every review but the one
+    /// that happens to have a single file on disk.
+    func testTheDownloadsSectionWithASingleBook() throws {
+        try captureSection(
+            storage: StorageUsage(fileCount: 1, bytes: 2_300_000),
+            showDownloadedOnly: false,
+            named: "Settings-11-One-Download"
+        )
     }
 }
