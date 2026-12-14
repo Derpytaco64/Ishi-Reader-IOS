@@ -198,7 +198,8 @@ final class SyncCoordinatorTests: XCTestCase {
 
         await coordinator.sync()
 
-        XCTAssertEqual(await firstValues(3, of: activity), [false, true, false])
+        let reported = await firstValues(3, of: activity)
+        XCTAssertEqual(reported, [false, true, false])
     }
 
     /// A foreground entry with an empty outbox is the common case, and a ring that spins every
@@ -214,7 +215,8 @@ final class SyncCoordinatorTests: XCTestCase {
         await drain.queueOneMore()
         await coordinator.sync()
 
-        XCTAssertEqual(await firstValues(3, of: activity), [false, true, false])
+        let reported = await firstValues(3, of: activity)
+        XCTAssertEqual(reported, [false, true, false], "the empty pass should have reported nothing")
     }
 
     private func firstValues(_ count: Int, of stream: AsyncStream<Bool>) async -> [Bool] {
