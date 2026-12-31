@@ -1,3 +1,5 @@
+> This has been deprecated by adding to home screen from safari on IOS. You should be able to use audiobooks offline at the moment but nothing more.
+
 # Ishi Reader (iOS)
 
 A native iOS client for [Ishi-Read](https://github.com/Derpytaco64/Ishi-Read), ported from
